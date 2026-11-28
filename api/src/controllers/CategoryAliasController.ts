@@ -42,3 +42,31 @@ export const deleteAlias = async (req: Request, res: Response, next: NextFunctio
     next(error);
   }
 };
+
+// ---------- Alias como conjunto de categorías (/groups/:groupId/category-aliases) ----------
+
+export const listAliasSets = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    res.status(200).json({ status: 'success', data: await aliasService.listAliasSets(req.params.groupId) });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const saveAliasSet = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const set = await aliasService.saveAliasSet(req.params.groupId, req.params.nombre, req.body ?? {});
+    res.status(200).json({ status: 'success', data: set });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteAliasSet = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    await aliasService.deleteAliasSet(req.params.groupId, req.params.nombre);
+    res.status(204).send();
+  } catch (error) {
+    next(error);
+  }
+};
