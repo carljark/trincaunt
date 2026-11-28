@@ -41,7 +41,8 @@ describe('ExpenseService Filtering', () => {
       await expenseService.getExpensesByGroup(groupId, categories);
 
       expect(CategoryAlias.find).toHaveBeenCalledWith({
-        mainCategories: { $in: ['Food'] }
+        mainCategories: { $in: ['Food'] },
+        $or: [{ grupo_id: groupId }, { grupo_id: null }]
       });
 
       expect(Expense.find).toHaveBeenCalledWith({
@@ -69,10 +70,13 @@ describe('ExpenseService Filtering', () => {
       const userId = 'user-123';
       const categories = ['Leisure'];
       
-      GroupMock.find.mockResolvedValue([{ _id: 'group-1' }] as any);
-      
+      GroupMock.find.mockResolvedValue([{ _id: 'group-1' }, { _id: 'group-2' }] as any);
       CategoryAliasMock.find.mockReturnValue({
-        select: vi.fn().mockResolvedValue([{ alias: 'Cinema' }])
+        select: vi.fn().mockResolvedValue([
+          { alias: 'Cinema', grupo_id: 'group-1' },
+          { alias: 'Bowling', grupo_id: 'group-2' },
+          { alias: 'Theatre' }
+        ])
       } as any);
 
       // Mock Expense.find chain with multiple populates
@@ -91,9 +95,14 @@ describe('ExpenseService Filtering', () => {
 
       await expenseService.getGlobalExpenses(userId, categories);
 
-      expect(Expense.find).toHaveBeenCalledWith(expect.objectContaining({
-        categoria: { $in: ['Leisure', 'Cinema'] }
-      }));
+      // Un alias de un grupo solo amplía el filtro en los gastos de ese grupo
+      expect(Expense.find).toHaveBeenCalledWith({
+        participantes: userId,
+        $or: [
+          { grupo_id: 'group-1', categoria: { $in: ['Leisure', 'Theatre', 'Cinema'] } },
+          { grupo_id: 'group-2', categoria: { $in: ['Leisure', 'Theatre', 'Bowling'] } }
+        ]
+      });
     });
 
     it('leaves personal budget groups out of the global share', async () => {
