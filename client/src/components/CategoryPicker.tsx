@@ -7,13 +7,15 @@ interface CategoryPickerProps {
   onChange: (categories: string[]) => void;
   label?: string;
   placeholder?: string;
+  // Sugiere solo las categorías de este grupo (sin él, las de todos tus grupos)
+  groupId?: string;
 }
 
 const apiHost = import.meta.env.VITE_API_HOST;
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || '/api/v1';
 
 // Elige categorías de las ya usadas en tus gastos o crea una nueva; las elegidas salen como chips
-const CategoryPicker: React.FC<CategoryPickerProps> = ({ token, value, onChange, label = 'Categoría', placeholder = 'Comida, Ocio...' }) => {
+const CategoryPicker: React.FC<CategoryPickerProps> = ({ token, value, onChange, label = 'Categoría', placeholder = 'Comida, Ocio...', groupId }) => {
   const inputId = useId();
   const [input, setInput] = useState('');
   const [suggested, setSuggested] = useState<{ category: string, count: number }[]>([]);
@@ -22,7 +24,7 @@ const CategoryPicker: React.FC<CategoryPickerProps> = ({ token, value, onChange,
   useEffect(() => {
     const fetchCategories = async () => {
       try {
-        const res = await fetch(`${apiHost}${apiBaseUrl}/expenses/categories`, {
+        const res = await fetch(`${apiHost}${apiBaseUrl}/expenses/categories${groupId ? `?groupId=${groupId}` : ''}`, {
           headers: { 'Authorization': `Bearer ${token}` }
         });
         if (res.ok) {
@@ -36,7 +38,7 @@ const CategoryPicker: React.FC<CategoryPickerProps> = ({ token, value, onChange,
       }
     };
     fetchCategories();
-  }, [token]);
+  }, [token, groupId]);
 
   const add = (category: string) => {
     if (!value.includes(category)) onChange([...value, category]);

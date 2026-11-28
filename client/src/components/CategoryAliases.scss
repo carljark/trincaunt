@@ -1,0 +1,177 @@
+@use 'sass:map';
+@use 'abstracts/variables' as *;
+@use 'abstracts/mixins' as *;
+
+// ============================================
+// ALIAS DE CATEGORÍAS (BEM: .category-aliases), tarjeta de Preferencias y su diálogo
+// ============================================
+
+.category-aliases {
+  @include section-card;
+
+  &__hint {
+    margin: 0;
+    font-size: map.get($font-sizes, sm);
+    line-height: $line-height-base;
+    color: $color-text-muted;
+  }
+
+  &__error {
+    margin: 0;
+    padding: map.get($spacing-scale, 2) map.get($spacing-scale, 3);
+    font-size: map.get($font-sizes, sm);
+    color: $color-negative;
+    background: rgba($color-negative, 0.08);
+    border-radius: $border-radius;
+  }
+
+  &__field {
+    display: flex;
+    flex-direction: column;
+    gap: map.get($spacing-scale, 1);
+  }
+
+  &__label {
+    @include field-label;
+  }
+
+  &__select {
+    @include select-input;
+  }
+
+  &__input {
+    @include text-input;
+  }
+
+  &__form {
+    display: flex;
+    flex-direction: column;
+    gap: map.get($spacing-scale, 3);
+  }
+
+  &__list {
+    display: flex;
+    flex-direction: column;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  &__item {
+    & + & {
+      border-top: 1px solid $color-border;
+    }
+  }
+
+  // Toda la fila abre el editor
+  &__open {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-areas: 'name edit' 'chips edit';
+    align-items: center;
+    column-gap: map.get($spacing-scale, 2);
+    row-gap: map.get($spacing-scale, 1);
+    width: 100%;
+    min-height: 3rem;
+    padding: map.get($spacing-scale, 3) 0;
+    font: inherit;
+    text-align: left;
+    color: inherit;
+    background: none;
+    border: none;
+    cursor: pointer;
+
+    &:hover {
+      background: $color-gray-100;
+    }
+
+    &:focus-visible {
+      outline: 2px solid $color-primary;
+      outline-offset: 2px;
+    }
+  }
+
+  &__name {
+    grid-area: name;
+    font-weight: map.get($font-weights, semibold);
+    color: $color-gray-900;
+    overflow-wrap: anywhere;
+  }
+
+  &__chips {
+    grid-area: chips;
+    display: flex;
+    flex-wrap: wrap;
+    gap: map.get($spacing-scale, 1);
+  }
+
+  &__chip {
+    padding: 0.125rem map.get($spacing-scale, 2);
+    font-size: map.get($font-sizes, sm);
+    color: $color-primary;
+    background: rgba($color-primary, 0.08);
+    border-radius: 999px;
+  }
+
+  &__edit {
+    grid-area: edit;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    height: 2.75rem;
+    font-size: 1.125rem;
+    color: $color-gray-600;
+  }
+
+  &__button {
+    @include action-button;
+
+    @include respond-below(md) {
+      flex: 1;
+    }
+
+    &--primary {
+      color: white;
+      background: $color-primary;
+    }
+
+    &--secondary {
+      color: $color-gray-700;
+      background: $color-surface;
+      border-color: $color-gray-300;
+    }
+
+    &--danger {
+      color: white;
+      background: $color-negative;
+    }
+
+    // Borrar, discreto y separado del resto
+    &--ghost-danger {
+      margin-right: auto;
+      padding: 0 map.get($spacing-scale, 2);
+      color: $color-negative;
+      background: transparent;
+
+      @include respond-below(md) {
+        flex: 0 0 auto;
+      }
+    }
+
+    // Fuera del diálogo, en la tarjeta (columna): no estirar
+    &--new {
+      align-self: flex-start;
+
+      @include respond-below(md) {
+        flex: 0 0 auto;
+        align-self: stretch;
+      }
+    }
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+  }
+}

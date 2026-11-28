@@ -153,7 +153,11 @@ export class ExpenseService {
     let query: any = { grupo_id: groupId };
 
     if (categories && categories.length > 0) {
-      const relatedAliases = await CategoryAlias.find({ mainCategories: { $in: categories } }).select('alias');
+      // Solo los alias de este grupo (o los globales): los de otros grupos no cuentan
+      const relatedAliases = await CategoryAlias.find({
+        mainCategories: { $in: categories },
+        $or: [{ grupo_id: groupId }, { grupo_id: null }]
+      }).select('alias');
       const aliasCategories = relatedAliases.map(ca => ca.alias);
 
       // Include the filter itself and all its aliases
@@ -177,12 +181,24 @@ export class ExpenseService {
     };
 
     if (categories && categories.length > 0) {
-      const relatedAliases = await CategoryAlias.find({ mainCategories: { $in: categories } }).select('alias');
-      const aliasCategories = relatedAliases.map(ca => ca.alias);
-
-      // Include the filter itself and all its aliases
-      const categoriesToFilter = [...categories, ...aliasCategories];
-      query.categoria = { $in: categoriesToFilter };
+      // Cada gasto, con los alias de su propio grupo (y los globales)
+      const relatedAliases = await CategoryAlias.find({
+        mainCategories: { $in: categories },
+        $or: [{ grupo_id: { $in: groupIds } }, { grupo_id: null }]
+      }).select('alias grupo_id');
+      const globalAliases = relatedAliases.filter(ca => !ca.grupo_id).map(ca => ca.alias);
+      delete query.grupo_id;
+      query.$or = groupIds.map(groupId => ({
+        grupo_id: groupId,
+        categoria: {
+          $in: [
+            ...categories,
+            ...globalAliases,
+            ...relatedAliases.filter(ca => ca.grupo_id && String(ca.grupo_id) === String(groupId)).map(ca => ca.alias)
+          ]
+        }
+      }));
+      if (groupIds.length === 0) query.grupo_id = { $in: [] };
     }
 
     const expensesInUserGroups = await Expense.find(query)
@@ -552,7 +568,10 @@ export class ExpenseService {
       let seriesPipeline: any[] | null = null;
       if (categories && categories.length > 0) {
         // Fetch all aliases that belong to the selected main categories
-        const aliases = await CategoryAlias.find({ mainCategories: { $in: categories } }).lean();
+        const aliases = await CategoryAlias.find({
+          mainCategories: { $in: categories },
+          $or: [{ grupo_id: groupId }, { grupo_id: null }]
+        }).lean();
         
         // Map: category/alias -> Array of selected main categories it belongs to
         const catToSelected: Record<string, string[]> = {};

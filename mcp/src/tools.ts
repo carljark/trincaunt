@@ -310,6 +310,49 @@ export const tools: ToolDef[] = [
     run: (api, { groupId }) => api.get(`/expenses/categories${groupId ? `?groupId=${groupId}` : ''}`)
   }),
 
+  // ---------- Alias de categorías ----------
+
+  tool({
+    name: 'list_category_aliases',
+    title: 'Listar alias de categorías',
+    description:
+      'Alias de un grupo: cada uno agrupa varias categorías (p. ej. "Fiesta" = Alcohol + Cervezas + Comer fuera). Al ' +
+      'filtrar gastos por el alias, o en un límite por categoría del presupuesto, cuentan también sus categorías.',
+    input: { groupId: id },
+    kind: 'read',
+    run: (api, { groupId }) => api.get(`/groups/${groupId}/category-aliases`)
+  }),
+
+  tool({
+    name: 'set_category_alias',
+    title: 'Crear o editar alias de categorías',
+    description:
+      'Crea un alias o cambia sus categorías. categorias es la lista COMPLETA que debe agrupar: para añadir una, manda las ' +
+      'que ya tenía más la nueva (míralas antes con list_category_aliases); las que no mandes se quitan. Con nuevoNombre, ' +
+      'además lo renombra.',
+    input: {
+      groupId: id,
+      nombre: z.string().min(1).max(60).describe('Nombre actual del alias (o el del nuevo), p. ej. "Fiesta"'),
+      categorias: z.array(z.string().min(1).max(60)).min(1).max(100).describe('Todas las categorías que debe agrupar'),
+      nuevoNombre: z.string().min(1).max(60).optional().describe('Nuevo nombre, para renombrarlo')
+    },
+    kind: 'write',
+    run: (api, { groupId, nombre, categorias, nuevoNombre }) =>
+      api.put(`/groups/${groupId}/category-aliases/${encodeURIComponent(nombre)}`, { categorias, nuevoNombre })
+  }),
+
+  tool({
+    name: 'delete_category_alias',
+    title: 'Borrar alias de categorías',
+    description: 'Borra un alias del grupo. Los gastos y sus categorías no cambian; solo dejan de agruparse bajo el alias.',
+    input: { groupId: id, nombre: z.string().min(1).max(60) },
+    kind: 'delete',
+    run: async (api, { groupId, nombre }) => {
+      await api.delete(`/groups/${groupId}/category-aliases/${encodeURIComponent(nombre)}`);
+      return { borrado: nombre };
+    }
+  }),
+
   // ---------- Presupuesto (grupos personales) ----------
 
   tool({
