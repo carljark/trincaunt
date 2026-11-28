@@ -68,6 +68,10 @@ router.get('/groups/:groupId', protect, groupMemberOrAdmin, GroupController.getG
 router.put('/groups/:groupId', protect, groupMember, GroupController.updateGroup); // Solo el creador (lo comprueba el servicio)
 router.post('/groups/:groupId/members', protect, groupMemberOrAdmin, GroupController.addMember);
 router.delete('/groups/:groupId', protect, groupMember, GroupController.deleteGroup); // Solo el creador
+// Alias de categorías vistos como conjunto: "fiesta" = alcohol + cervezas + ...
+router.get('/groups/:groupId/category-aliases', protect, groupMember, CategoryAliasController.listAliasSets);
+router.put('/groups/:groupId/category-aliases/:nombre', protect, groupMember, CategoryAliasController.saveAliasSet);
+router.delete('/groups/:groupId/category-aliases/:nombre', protect, groupMember, CategoryAliasController.deleteAliasSet);
 router.delete('/groups/:groupId/members/:memberId', protect, groupMemberOrAdmin, GroupController.removeMember); // Uno mismo, el creador o un admin
 
 import multer from 'multer';

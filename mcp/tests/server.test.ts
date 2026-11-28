@@ -32,6 +32,7 @@ describe('Trincaunt MCP server', () => {
       if (method === 'GET' && url.endsWith(`/groups/${G}`)) return { status: 200, body: { data: group } };
       if (method === 'GET' && url.endsWith(`/groups/${G}/expenses`)) return { status: 200, body: { data: expenses } };
       if (method === 'POST' && url.endsWith('/expenses')) return { status: 201, body: { data: { _id: E1, ...(calls.at(-1)!.body as object), fecha: '2026-11-06T00:00:00.000Z', pagado_por: [ME], participantes: [ME, ANA] } } };
+      if (method === 'PUT' && url.includes('/category-aliases/')) return { status: 200, body: { data: { nombre: 'Fiesta', categorias: ['Alcohol', 'Copas'] } } };
       if (method === 'DELETE') return { status: 204 };
       return { status: 404, body: { message: 'Ruta no encontrada' } };
     };
@@ -60,7 +61,8 @@ describe('Trincaunt MCP server', () => {
   it('exposes the tools with read/destructive hints', async () => {
     const { tools } = await client.listTools();
     const byName = new Map(tools.map(t => [t.name, t]));
-    expect(byName.size).toBe(34);
+    expect(byName.size).toBe(37);
+    expect(byName.get('delete_category_alias')!.annotations).toMatchObject({ destructiveHint: true });
     expect(byName.get('simulate_budget_forecast')!.annotations).toMatchObject({ readOnlyHint: true });
     expect(byName.get('remove_group_member')!.annotations).toMatchObject({ destructiveHint: true });
     expect(byName.get('list_users')!.annotations).toMatchObject({ readOnlyHint: true });
@@ -100,6 +102,18 @@ describe('Trincaunt MCP server', () => {
       body: { grupo_id: G, descripcion: 'Pizza', monto: 12.5, categoria: ['Comida'], localization: 'Napoli', assumeExpense: true }
     });
     expect(result.json()).toMatchObject({ id: E1, descripcion: 'Pizza', fecha: '2026-11-06' });
+  });
+
+  it('sets the full list of categories of an alias', async () => {
+    const result = await call('set_category_alias', { groupId: G, nombre: 'Fiesta', categorias: ['Alcohol', 'Copas'] });
+    expect(calls.at(-1)).toMatchObject({
+      method: 'PUT',
+      url: `https://trincaunt.test/api/v1/groups/${G}/category-aliases/Fiesta`,
+      body: { categorias: ['Alcohol', 'Copas'] }
+    });
+    expect(result.json()).toEqual({ nombre: 'Fiesta', categorias: ['Alcohol', 'Copas'] });
+    await call('delete_category_alias', { groupId: G, nombre: 'Comer fuera' });
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', url: expect.stringMatching(/\/category-aliases\/Comer%20fuera$/) });
   });
 
   it('validates arguments before calling the API', async () => {
