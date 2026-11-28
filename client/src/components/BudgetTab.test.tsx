@@ -346,6 +346,38 @@ describe('BudgetTab', () => {
     await waitFor(() => expect(api.setCarryover).toHaveBeenCalledWith('tok', 'g1', 'siguiente'));
   });
 
+  it('edits the category limits from the budget, next to their title', async () => {
+    api.getSummary.mockResolvedValue(summary({
+      configuracion: { diaInicioCiclo: 28, ahorroObjetivo: 200, incluirOtrosGrupos: false, limitesCategoria: [{ categoria: 'Ocio', limite: 100 }] },
+      limitesCategoria: [{ categoria: 'Ocio', limite: 100, gastado: 40, restante: 60, porcentaje: 40 }]
+    }));
+    const onSaveLimits = vi.fn().mockResolvedValue(true);
+    renderTab({ onSaveLimits, categories: ['Ocio', 'Fiesta'] });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar límites por categoría' }));
+    const dialog = screen.getByRole('dialog', { name: 'Límites por categoría' });
+    fireEvent.change(within(dialog).getByLabelText('Límite de Ocio'), { target: { value: '120' } });
+    fireEvent.change(within(dialog).getByLabelText('Categoría del nuevo límite'), { target: { value: 'Fiesta' } });
+    fireEvent.change(within(dialog).getByLabelText('Importe del nuevo límite'), { target: { value: '150' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Añadir límite' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Guardar límites' }));
+
+    await waitFor(() => expect(onSaveLimits).toHaveBeenCalledWith([{ categoria: 'Ocio', limite: 120 }, { categoria: 'Fiesta', limite: 150 }]));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('shows the limits section, empty, so the first one can be added', async () => {
+    renderTab({ onSaveLimits: vi.fn() });
+    expect(await screen.findByRole('button', { name: /^Límites por categoría Ninguno$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Editar límites por categoría' })).toBeInTheDocument();
+  });
+
+  it('has no limits section nor pencil without a way to save them', async () => {
+    renderTab();
+    await screen.findByRole('region', { name: 'Cómo sale la cuenta' });
+    expect(screen.queryByRole('button', { name: 'Editar límites por categoría' })).not.toBeInTheDocument();
+  });
+
   it('saves a reminder for a bill paid by hand', async () => {
     renderTab();
     await showItems();

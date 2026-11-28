@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, TrashIcon } from './icons';
+import { CheckIcon, ChevronLeftIcon, ChevronRightIcon, PencilIcon, PlusIcon, TrashIcon } from './icons';
 import BudgetForecast from './BudgetForecast';
 import BudgetHistory from './BudgetHistory';
 import BudgetScenario from './BudgetScenario';
@@ -7,7 +7,9 @@ import BudgetMovementDialog, { BudgetMovementValues } from './BudgetMovementDial
 import RecurringItemDialog from './RecurringItemDialog';
 import ConfirmationModal from './ConfirmationModal';
 import BudgetCarryover from './BudgetCarryover';
-import { CarryoverDestino, FRECUENCIA_LABELS, IBudgetLine, IBudgetReminder, IBudgetSummary, IRecurringItem, RecurringTipo } from '../types/budget';
+import CategoryLimits from './CategoryLimits';
+import Dialog from './Dialog';
+import { CarryoverDestino, FRECUENCIA_LABELS, IBudgetLine, ILimiteCategoria, IBudgetReminder, IBudgetSummary, IRecurringItem, RecurringTipo } from '../types/budget';
 import { budgetApi, RecurringItemInput } from '../utils/budgetApi';
 import { addDays, formatEuros, formatShortDate, todayYmd } from '../utils/format';
 import './BudgetTab.scss';
@@ -19,6 +21,10 @@ interface BudgetTabProps {
   refreshKey?: number;
   // Tras pagar o deshacer una factura: los gastos del grupo han cambiado
   onExpensesChanged?: () => void;
+  // Con él, los límites por categoría se editan desde aquí (lápiz junto al título)
+  onSaveLimits?: (limites: ILimiteCategoria[]) => Promise<boolean>;
+  // Categorías del grupo, como sugerencias al añadir un límite
+  categories?: string[];
 }
 
 type BillLine = IBudgetLine<'pagada' | 'pendiente'>;
@@ -29,6 +35,7 @@ type DialogState =
   | { kind: 'income' }
   | { kind: 'item'; item?: IRecurringItem; tipo: RecurringTipo }
   | { kind: 'undo'; line: BillLine | IncomeLine; tipo: RecurringTipo }
+  | { kind: 'limits' }
   | null;
 
 // La pestaña se parte en vistas para no apilar todas las tarjetas
@@ -68,7 +75,7 @@ const cycleLabel = (summary: IBudgetSummary) => {
   return { title: range, range: '' };
 };
 
-const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, onExpensesChanged }) => {
+const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, onExpensesChanged, onSaveLimits, categories = [] }) => {
   const [offset, setOffset] = useState(0);
   const [summary, setSummary] = useState<IBudgetSummary | null>(null);
   const [items, setItems] = useState<IRecurringItem[]>([]);
@@ -451,10 +458,10 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
             )
           })}
 
-          {limites.length > 0 && renderSection({
+          {(limites.length > 0 || onSaveLimits) && renderSection({
             id: 'limites',
             title: 'Límites por categoría',
-            resumen: limitesPasados + limitesCerca === 0
+            resumen: limites.length === 0 ? 'Ninguno' : limitesPasados + limitesCerca === 0
               ? 'Todo dentro del límite'
               : [
                 limitesPasados > 0 ? `${limitesPasados} ${limitesPasados === 1 ? 'pasado' : 'pasados'}` : '',
@@ -462,7 +469,22 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
               ].filter(Boolean).join(' · '),
             tono: limitesPasados > 0 ? 'negative' : limitesCerca > 0 ? 'warning' : undefined,
             atencion: limitesPasados + limitesCerca > 0,
-            children: (
+            action: onSaveLimits && (
+              <button
+                type="button"
+                className="budget__icon-button"
+                onClick={() => setDialog({ kind: 'limits' })}
+                aria-label="Editar límites por categoría"
+                title="Editar límites"
+              >
+                <PencilIcon />
+              </button>
+            ),
+            children: limites.length === 0 ? (
+              <p className="budget__text">
+                Pon un tope de gasto por ciclo a lo que quieras vigilar (ocio, restaurantes…) con el lápiz.
+              </p>
+            ) : (
               <ul className="budget__limits">
                 {limites.map(l => {
                   const level = l.restante < 0 ? 'over' : l.porcentaje >= 80 ? 'warning' : 'ok';
@@ -700,6 +722,26 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
           onDelete={dialog.item ? () => afterChange(() => budgetApi.deleteRecurringItem(token, dialog.item!._id)) : undefined}
           onClose={() => setDialog(null)}
         />
+      )}
+
+      {dialog?.kind === 'limits' && onSaveLimits && (
+        <Dialog title="Límites por categoría" onClose={() => setDialog(null)}>
+          <CategoryLimits
+            embedded
+            limites={summary.configuracion.limitesCategoria ?? []}
+            categories={categories}
+            isOwner
+            onSave={async limitesCategoria => {
+              const ok = await onSaveLimits(limitesCategoria);
+              if (ok) {
+                setDialog(null);
+                await load();
+                setChangeKey(k => k + 1);
+              }
+              return ok;
+            }}
+          />
+        </Dialog>
       )}
 
       {dialog?.kind === 'undo' && (

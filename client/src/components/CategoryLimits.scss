@@ -9,6 +9,14 @@
 .category-limits {
   @include section-card;
 
+  // En un diálogo: sin el marco de tarjeta
+  &--embedded {
+    padding: 0;
+    background: none;
+    border: none;
+    box-shadow: none;
+  }
+
   &__title {
     @include section-title;
   }
