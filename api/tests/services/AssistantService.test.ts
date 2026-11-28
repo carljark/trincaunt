@@ -11,6 +11,7 @@ vi.mock('../../src/models/Group');
 vi.mock('../../src/models/Expense');
 vi.mock('../../src/models/Income');
 vi.mock('../../src/models/RecurringItem');
+vi.mock('../../src/models/BudgetCarryover');
 vi.mock('../../src/models/User');
 vi.mock('../../src/services/AiService', () => ({
   default: { askWithFallback: vi.fn(), parseJson: (t: string) => JSON.parse(t) }

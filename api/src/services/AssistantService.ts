@@ -224,6 +224,8 @@ export class AssistantService {
           inicio: resumen.ciclo.inicio, fin: resumen.ciclo.fin, diasRestantes: resumen.ciclo.diasRestantes,
           ingresos: resumen.ingresos.total, facturas: resumen.facturas.total, apartadoEnHuchas: resumen.reservas.total,
           ahorroObjetivo: resumen.ahorroObjetivo, presupuestoParaGastar: resumen.presupuestoGastable,
+          // Lo que sobró (+) o faltó (−) el ciclo anterior; importe es lo que suma o resta a este; destino null: sin decidir
+          arrastreCicloAnterior: resumen.arrastre ?? null,
           gastadoEnVariables: resumen.gastado, disponible: resumen.disponible, porDia: resumen.porDia, porSemana: resumen.porSemana,
           facturasDelCiclo: resumen.facturas.lineas.map(l => ({ nombre: l.nombre, fecha: l.fecha, importe: l.importe, estado: l.estado })),
           huchas: resumen.reservas.lineas.map(l => ({ nombre: l.nombre, cuota: l.cuota, saldo: l.saldo, proximoPago: l.proximoPago })),

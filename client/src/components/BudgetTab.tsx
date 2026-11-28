@@ -6,7 +6,8 @@ import BudgetScenario from './BudgetScenario';
 import BudgetMovementDialog, { BudgetMovementValues } from './BudgetMovementDialog';
 import RecurringItemDialog from './RecurringItemDialog';
 import ConfirmationModal from './ConfirmationModal';
-import { FRECUENCIA_LABELS, IBudgetLine, IBudgetReminder, IBudgetSummary, IRecurringItem, RecurringTipo } from '../types/budget';
+import BudgetCarryover from './BudgetCarryover';
+import { CarryoverDestino, FRECUENCIA_LABELS, IBudgetLine, IBudgetReminder, IBudgetSummary, IRecurringItem, RecurringTipo } from '../types/budget';
 import { budgetApi, RecurringItemInput } from '../utils/budgetApi';
 import { addDays, formatEuros, formatShortDate, todayYmd } from '../utils/format';
 import './BudgetTab.scss';
@@ -90,7 +91,8 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
       ]);
       setSummary(s);
       setItems(list);
-      setReminders(todo ?? []);
+      // El del saldo del ciclo anterior tiene su propio aviso, con sus botones
+      setReminders((todo ?? []).filter(r => r.tipo !== 'arrastre'));
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'No se pudo cargar el presupuesto.');
@@ -159,6 +161,12 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
       setReminders(prev => [...prev, reminder].sort((a, b) => a.fecha.localeCompare(b.fecha)));
       setError(err instanceof Error ? err.message : 'No se pudo marcar como hecho.');
     });
+  };
+
+  const decideCarryover = async (destino: CarryoverDestino | null) => {
+    await budgetApi.setCarryover(token, groupId, destino);
+    await load();
+    setChangeKey(k => k + 1);
   };
 
   const saveItem = (data: RecurringItemInput) => {
@@ -324,6 +332,10 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
             )}
           </section>
 
+          {isCurrent && summary.arrastre && (
+            <BudgetCarryover arrastre={summary.arrastre} onDecide={decideCarryover} />
+          )}
+
           {isCurrent && reminders.length > 0 && (
             <section className="budget__card" aria-label="Por hacer en el banco">
               <h3 className="budget__title">
@@ -395,6 +407,28 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
                   <div className="budget__breakdown-row">
                     <dt>Ahorro</dt>
                     <dd className="budget__breakdown-amount">−{formatEuros(summary.ahorroObjetivo)}</dd>
+                  </div>
+                )}
+                {summary.arrastre && (summary.arrastre.importe !== 0 || summary.arrastre.destino !== null) && (
+                  <div className="budget__breakdown-row">
+                    <dt>
+                      {summary.arrastre.destino === 'ahorro'
+                        ? `Del ciclo anterior: ${summary.arrastre.saldo < 0 ? 'cubierto con ahorro' : 'al ahorro'}`
+                        : `Del ciclo anterior${summary.arrastre.destino === null ? ' (sin decidir)' : ''}`}
+                      {isCurrent && summary.arrastre.destino !== null && (
+                        <button
+                          type="button"
+                          className="budget__breakdown-action"
+                          onClick={() => void decideCarryover(null).catch(err =>
+                            setError(err instanceof Error ? err.message : 'No se pudo cambiar.'))}
+                        >
+                          Cambiar
+                        </button>
+                      )}
+                    </dt>
+                    <dd className={`budget__breakdown-amount ${summary.arrastre.importe > 0 ? 'budget__breakdown-amount--positive' : ''}`}>
+                      {summary.arrastre.importe > 0 ? '+' : summary.arrastre.importe < 0 ? '−' : ''}{formatEuros(Math.abs(summary.arrastre.importe))}
+                    </dd>
                   </div>
                 )}
                 <div className="budget__breakdown-row">

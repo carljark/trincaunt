@@ -318,7 +318,9 @@ export const tools: ToolDef[] = [
     description:
       'Resumen del presupuesto de un grupo personal para un ciclo (de cobro a cobro): ingresos, facturas, ahorro, lo ' +
       'gastado, lo disponible, cuánto puedes gastar al día y a la semana, el ritmo, los límites por categoría y las huchas ' +
-      '(reservas de facturas prorrateadas; deHucha en una factura es la parte que se paga con lo apartado).',
+      '(reservas de facturas prorrateadas; deHucha en una factura es la parte que se paga con lo apartado). arrastre es ' +
+      'lo que sobró (saldo > 0) o faltó (< 0) en el ciclo anterior: importe es lo que suma o resta a este; con destino ' +
+      'null falta decidir (lo que faltó ya se descuenta) y se decide con set_budget_carryover.',
     input: {
       groupId: id,
       offset: z.number().int().min(-120).max(120).default(0).describe('0 = ciclo actual, -1 = el anterior, 1 = el siguiente')
@@ -382,10 +384,30 @@ export const tools: ToolDef[] = [
     description:
       'Lo que hay que hacer a mano en el banco: los recordatorios de las partidas con aviso (desde unos días antes de ' +
       'cada fecha hasta que se confirma el pago o se marca como hecho), cuánto pasar este ciclo a la hucha del banco y ' +
-      'cuánto sacar de ella para las facturas que paga.',
+      'cuánto sacar de ella para las facturas que paga. Uno de tipo arrastre no se marca como hecho: se resuelve con ' +
+      'set_budget_carryover.',
     input: { groupId: id },
     kind: 'read',
     run: (api, { groupId }) => api.get(`/groups/${groupId}/budget/reminders`)
+  }),
+
+  tool({
+    name: 'set_budget_carryover',
+    title: 'Decidir el saldo del ciclo anterior',
+    description:
+      'Qué hacer con lo que sobró o faltó en el ciclo anterior. siguiente: pasa al ciclo actual (si faltó, se descuenta); ' +
+      'ahorro: se queda fuera (si sobró, queda ahorrado; si faltó, se cubre con ahorro); null: borra la decisión y vuelve ' +
+      'a quedar pendiente. Guarda el saldo de ahora, así que repetirlo lo actualiza si el ciclo anterior cambió. ' +
+      'Devuelve el resumen del ciclo actual.',
+    input: {
+      groupId: id,
+      destino: z.enum(['siguiente', 'ahorro']).nullable()
+    },
+    kind: 'write',
+    run: async (api, { groupId, destino }) =>
+      destino === null
+        ? api.delete(`/groups/${groupId}/budget/carryover`).then(() => api.get(`/groups/${groupId}/budget`))
+        : api.put(`/groups/${groupId}/budget/carryover`, { destino })
   }),
 
   tool({
@@ -400,6 +422,7 @@ export const tools: ToolDef[] = [
       ahorroObjetivo: z.number().min(0).optional().describe('Ahorro que apartas cada ciclo, en euros'),
       incluirOtrosGrupos: z.boolean().optional().describe('Contar tu parte de los gastos de tus grupos compartidos'),
       avisos: z.boolean().optional().describe('Avisos push al 80 % y al 100 %'),
+      arrastre: z.boolean().optional().describe('Al acabar un ciclo, preguntar qué hacer con lo que sobró o faltó'),
       limitesCategoria: z
         .array(z.object({ categoria: z.string().min(1), limite: amount }))
         .optional()

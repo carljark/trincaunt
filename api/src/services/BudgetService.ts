@@ -4,6 +4,7 @@ import CategoryAlias from '../models/CategoryAlias';
 import Expense, { IExpense } from '../models/Expense';
 import Income, { IIncome } from '../models/Income';
 import RecurringItem, { IPagoEspecial, IRecurringItem } from '../models/RecurringItem';
+import BudgetCarryover, { CarryoverDestino } from '../models/BudgetCarryover';
 import { AppError } from '../utils/AppError';
 import {
   Cycle,
@@ -67,6 +68,17 @@ export interface CategoryLimitStatus {
   porcentaje: number; // gastado / limite * 100, redondeado
 }
 
+const CARRYOVER_DESTINOS: CarryoverDestino[] = ['siguiente', 'ahorro'];
+
+/** Lo que sobró o faltó en el ciclo anterior y qué se hace con ello en este. */
+export interface CarryoverStatus {
+  ciclo: { inicio: string; fin: string }; // el ciclo anterior (fin excluido)
+  saldo: number;                // lo que sobró (+) o faltó (−); si ya se decidió, el de ese momento
+  saldoActual?: number;         // solo en el ciclo actual, si ha cambiado desde que se decidió
+  destino: CarryoverDestino | null; // null: falta decidir
+  importe: number;              // lo que suma (o resta) a este ciclo
+}
+
 export interface BudgetSummary {
   ciclo: {
     inicio: string;
@@ -84,7 +96,8 @@ export interface BudgetSummary {
   ahorroObjetivo: number;
   gastosVariables: number;
   otrosGrupos: { total: number; grupos: { _id: string; nombre: string; total: number }[] } | null;
-  presupuestoGastable: number; // ingresos - facturas - reservas - ahorro
+  arrastre: CarryoverStatus | null;
+  presupuestoGastable: number; // ingresos - facturas - reservas - ahorro + arrastre
   gastado: number;             // gastos variables + otros grupos
   disponible: number;          // presupuestoGastable - gastado
   porDia: number | null;
@@ -248,7 +261,7 @@ export class BudgetService {
 
   // ---------- Resumen del ciclo ----------
 
-  async getSummary(groupId: string, userId: string, offset = 0, scenario?: ResolvedScenario): Promise<BudgetSummary> {
+  async getSummary(groupId: string, userId: string, offset = 0, scenario?: ResolvedScenario, live = true): Promise<BudgetSummary> {
     if (!Number.isInteger(offset) || Math.abs(offset) > 120) throw new AppError('Ciclo no válido', 400);
     const group = await this.getBudgetGroup(groupId, userId);
     const config: IGroupPresupuesto = { ...PRESUPUESTO_POR_DEFECTO, ...(group.presupuesto ? JSON.parse(JSON.stringify(group.presupuesto)) : {}) };
@@ -264,6 +277,7 @@ export class BudgetService {
     ]);
 
     const items = scenario ? this.applyScenario(stored, scenario) : stored;
+    const arrastre = await this.carryoverInto(groupId, userId, config, today, offset, live);
 
     const facturas = this.buildLines(items.filter(i => i.tipo === 'factura'), billMovements(expenses, userId), cycle, 'pagada', 'pendiente');
     const reservas = await this.applySinkingFunds(items, facturas, userId, config.diaInicioCiclo, cycle);
@@ -287,7 +301,7 @@ export class BudgetService {
     const ingresosTotal = sum(ingresos.map(l => l.importe));
     const facturasTotal = sum(facturas.map(netOf));
     const reservasTotal = sum(reservas.map(r => r.cuota));
-    const presupuestoGastable = round2(ingresosTotal - facturasTotal - reservasTotal - config.ahorroObjetivo);
+    const presupuestoGastable = round2(ingresosTotal - facturasTotal - reservasTotal - config.ahorroObjetivo + (arrastre?.importe ?? 0));
     const gastado = round2(gastosVariables + (otrosGrupos?.total ?? 0));
     const disponible = round2(presupuestoGastable - gastado);
 
@@ -320,6 +334,7 @@ export class BudgetService {
       ahorroObjetivo: config.ahorroObjetivo,
       gastosVariables,
       otrosGrupos,
+      arrastre,
       presupuestoGastable,
       gastado,
       disponible,
@@ -328,6 +343,81 @@ export class BudgetService {
       ritmo: isCurrent ? { gastoIdeal, desviacion: round2(gastado - gastoIdeal) } : null,
       limitesCategoria
     };
+  }
+
+  /**
+   * Arrastre del ciclo anterior al ciclo `offset`. Si ya se decidió, cuenta lo guardado: pasar
+   * al siguiente suma (o resta) lo que sobró; dejarlo en el ahorro, nada. En el ciclo actual
+   * (`live`), si falta decidir y el ciclo anterior tuvo movimientos, sale pendiente: lo que
+   * faltó se descuenta ya (ese dinero está gastado) y lo que sobró espera a que se decida.
+   * El ciclo anterior se calcula sin `live`, así que solo mira su decisión guardada.
+   */
+  private async carryoverInto(
+    groupId: string,
+    userId: string,
+    config: IGroupPresupuesto,
+    today: Date,
+    offset: number,
+    live: boolean
+  ): Promise<CarryoverStatus | null> {
+    if (offset > 0) return null; // el ciclo anterior aún no ha acabado
+    const prev = cycleContaining(today, config.diaInicioCiclo, offset - 1);
+    const ciclo = { inicio: ymd(prev.inicio), fin: ymd(prev.fin) };
+    const saved = await BudgetCarryover.findOne({ grupo_id: groupId, ciclo: ciclo.inicio });
+    const current = live && offset === 0;
+
+    if (saved) {
+      const status: CarryoverStatus = {
+        ciclo,
+        saldo: saved.importe,
+        destino: saved.destino,
+        importe: saved.destino === 'siguiente' ? saved.importe : 0
+      };
+      if (current) {
+        const now = (await this.getSummary(groupId, userId, offset - 1, undefined, false)).disponible;
+        if (Math.abs(now - saved.importe) >= 0.01) status.saldoActual = now;
+      }
+      return status;
+    }
+
+    if (!current || config.arrastre === false) return null;
+    const range = { $gte: prev.inicio, $lt: prev.fin };
+    const [anyExpense, anyIncome] = await Promise.all([
+      Expense.exists({ grupo_id: groupId, fecha: range }),
+      Income.exists({ grupo_id: groupId, fecha: range })
+    ]);
+    if (!anyExpense && !anyIncome) return null; // aún no usabas el presupuesto
+    const saldo = (await this.getSummary(groupId, userId, offset - 1, undefined, false)).disponible;
+    if (Math.abs(saldo) < 0.01) return null;
+    return { ciclo, saldo, destino: null, importe: saldo < 0 ? saldo : 0 };
+  }
+
+  /**
+   * Decide qué hacer con lo que sobró o faltó en el ciclo anterior: 'siguiente' lo pasa al
+   * ciclo actual (si faltó, lo descuenta) y 'ahorro' lo deja fuera (si sobró, se queda
+   * ahorrado; si faltó, se cubre con ahorro). Guarda el saldo de ahora; repetirlo lo
+   * actualiza. Con null se borra la decisión y vuelve a quedar pendiente.
+   */
+  async setCarryover(groupId: string, userId: string, destino: unknown): Promise<BudgetSummary> {
+    const group = await this.getBudgetGroup(groupId, userId);
+    const config: IGroupPresupuesto = { ...PRESUPUESTO_POR_DEFECTO, ...(group.presupuesto ? JSON.parse(JSON.stringify(group.presupuesto)) : {}) };
+    const prev = cycleContaining(todayIn('Europe/Madrid', this.now()), config.diaInicioCiclo, -1);
+    const filter = { grupo_id: groupId, ciclo: ymd(prev.inicio) };
+
+    if (destino === null) {
+      await BudgetCarryover.deleteOne(filter);
+    } else {
+      if (!CARRYOVER_DESTINOS.includes(destino as CarryoverDestino)) {
+        throw new AppError(`destino debe ser ${CARRYOVER_DESTINOS.join(' o ')}`, 400);
+      }
+      const { disponible } = await this.getSummary(groupId, userId, -1, undefined, false);
+      await BudgetCarryover.updateOne(
+        filter,
+        { $set: { importe: disponible, destino, fecha: this.now() } },
+        { upsert: true }
+      );
+    }
+    return this.getSummary(groupId, userId, 0);
   }
 
   /**

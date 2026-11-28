@@ -5,12 +5,14 @@ import Expense from '../../src/models/Expense';
 import Income from '../../src/models/Income';
 import RecurringItem from '../../src/models/RecurringItem';
 import CategoryAlias from '../../src/models/CategoryAlias';
+import BudgetCarryover from '../../src/models/BudgetCarryover';
 
 vi.mock('../../src/models/Group');
 vi.mock('../../src/models/CategoryAlias');
 vi.mock('../../src/models/Expense');
 vi.mock('../../src/models/Income');
 vi.mock('../../src/models/RecurringItem');
+vi.mock('../../src/models/BudgetCarryover');
 
 const oid = () => new mongoose.Types.ObjectId();
 const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
@@ -118,7 +120,7 @@ describe('BudgetService', () => {
       (Group.findById as vi.Mock).mockResolvedValue({ ...personalGroup(), presupuesto: undefined });
       const summary = await service.getSummary(groupId, userId);
 
-      expect(summary.configuracion).toEqual({ diaInicioCiclo: 1, ahorroObjetivo: 0, incluirOtrosGrupos: false, limitesCategoria: [], avisos: true });
+      expect(summary.configuracion).toEqual({ diaInicioCiclo: 1, ahorroObjetivo: 0, incluirOtrosGrupos: false, limitesCategoria: [], avisos: true, arrastre: true });
       expect(summary.ciclo).toMatchObject({ inicio: '2026-11-01', fin: '2026-12-01' });
     });
 
@@ -245,6 +247,79 @@ describe('BudgetService', () => {
     const summary = await service.getSummary(groupId, userId);
 
     expect(summary.facturas.lineas.find(l => l.recurrente_id === alquilerId.toString())).toMatchObject({ nombre: 'Alquiler', estado: 'pagada' });
+  });
+
+  describe('carry-over of the previous cycle', () => {
+    // El ciclo anterior (28-sep a 28-oct) con los mismos mocks: se calcula aparte para comparar
+    const previousBalance = () => service.getSummary(groupId, userId, -1, undefined, false).then(s => s.disponible);
+    const plain = () => service.getSummary(groupId, userId, 0, undefined, false);
+
+    it('is pending with nothing applied when the previous cycle had a surplus', async () => {
+      (Expense.exists as vi.Mock).mockResolvedValue({ _id: oid() });
+      (Income.find as vi.Mock).mockResolvedValue([...incomes, { _id: oid(), grupo_id: groupId, descripcion: 'Extra', monto: 5000, fecha: d('2026-10-30') }]);
+      const saldo = await previousBalance();
+      expect(saldo).toBeGreaterThan(0);
+
+      const summary = await service.getSummary(groupId, userId);
+      expect(summary.arrastre).toEqual({ ciclo: { inicio: '2026-09-28', fin: '2026-10-28' }, saldo, destino: null, importe: 0 });
+      expect(summary.presupuestoGastable).toBe((await plain()).presupuestoGastable);
+    });
+
+    it('takes a pending deficit off this cycle already', async () => {
+      (Expense.exists as vi.Mock).mockResolvedValue({ _id: oid() });
+      (Expense.find as vi.Mock).mockResolvedValue([...personalExpenses, { _id: oid(), grupo_id: groupId, descripcion: 'Viaje', monto: 3000, fecha: d('2026-11-02'), pagado_por: me, participantes: me, asume_gasto: false }]);
+      const saldo = await previousBalance();
+      expect(saldo).toBeLessThan(0);
+
+      const summary = await service.getSummary(groupId, userId);
+      expect(summary.arrastre).toMatchObject({ saldo, destino: null, importe: saldo });
+      expect(summary.presupuestoGastable).toBe(Math.round(((await plain()).presupuestoGastable + saldo) * 100) / 100);
+    });
+
+    it('stays out of the way when the previous cycle had no movements or it is turned off', async () => {
+      (Expense.exists as vi.Mock).mockResolvedValue(null);
+      (Income.exists as vi.Mock).mockResolvedValue(null);
+      expect((await service.getSummary(groupId, userId)).arrastre).toBeNull();
+
+      (Expense.exists as vi.Mock).mockResolvedValue({ _id: oid() });
+      (Group.findById as vi.Mock).mockResolvedValue(personalGroup({ diaInicioCiclo: 28, ahorroObjetivo: 200, arrastre: false }));
+      expect((await service.getSummary(groupId, userId)).arrastre).toBeNull();
+    });
+
+    it('adds what was carried to the next cycle and flags later changes', async () => {
+      (BudgetCarryover.findOne as vi.Mock).mockImplementation(async ({ ciclo }) =>
+        ciclo === '2026-09-28' ? { importe: 150, destino: 'siguiente' } : null);
+      const now = await previousBalance();
+
+      const summary = await service.getSummary(groupId, userId);
+      expect(summary.arrastre).toEqual({ ciclo: { inicio: '2026-09-28', fin: '2026-10-28' }, saldo: 150, saldoActual: now, destino: 'siguiente', importe: 150 });
+      expect(summary.presupuestoGastable).toBe(1240); // 1090 + 150
+      // En un ciclo pasado cuenta lo guardado, sin recalcular
+      (BudgetCarryover.findOne as vi.Mock).mockResolvedValue({ importe: -40, destino: 'siguiente' });
+      expect((await service.getSummary(groupId, userId, -1)).arrastre).toMatchObject({ importe: -40 });
+      expect((await service.getSummary(groupId, userId, -1)).arrastre).not.toHaveProperty('saldoActual');
+    });
+
+    it('keeps a surplus sent to savings out of the cycle', async () => {
+      (BudgetCarryover.findOne as vi.Mock).mockResolvedValue({ importe: 150, destino: 'ahorro' });
+      const summary = await service.getSummary(groupId, userId);
+      expect(summary.arrastre).toMatchObject({ destino: 'ahorro', importe: 0 });
+      expect(summary.presupuestoGastable).toBe(1090);
+    });
+
+    it('saves the decision with the current balance of the previous cycle, or clears it', async () => {
+      const saldo = await previousBalance();
+      await service.setCarryover(groupId, userId, 'siguiente');
+      expect(BudgetCarryover.updateOne).toHaveBeenCalledWith(
+        { grupo_id: groupId, ciclo: '2026-09-28' },
+        { $set: { importe: saldo, destino: 'siguiente', fecha: NOW } },
+        { upsert: true }
+      );
+
+      await service.setCarryover(groupId, userId, null);
+      expect(BudgetCarryover.deleteOne).toHaveBeenCalledWith({ grupo_id: groupId, ciclo: '2026-09-28' });
+      await expect(service.setCarryover(groupId, userId, 'gastar')).rejects.toMatchObject({ statusCode: 400 });
+    });
   });
 
   describe('getHistory', () => {

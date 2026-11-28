@@ -49,7 +49,7 @@ describe('BudgetSettings', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Avisarme/ }));
     fireEvent.click(save);
 
-    const saved = { diaInicioCiclo: 28, ahorroObjetivo: 150.5, incluirOtrosGrupos: true, avisos: false };
+    const saved = { diaInicioCiclo: 28, ahorroObjetivo: 150.5, incluirOtrosGrupos: true, avisos: false, arrastre: true };
     expect(onSave).toHaveBeenCalledWith({ presupuesto: saved });
     // La página recarga el grupo y pasa la configuración guardada
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
