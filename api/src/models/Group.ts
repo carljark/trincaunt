@@ -22,6 +22,7 @@ export interface IGroupPresupuesto {
   incluirOtrosGrupos: boolean; // Sumar tu parte de los gastos de tus grupos compartidos
   limitesCategoria: ILimiteCategoria[];
   avisos: boolean;             // Push al llegar al 80 % y al 100 % del presupuesto o de un límite
+  arrastre: boolean;           // Al acabar un ciclo, preguntar qué hacer con lo que sobró o faltó
 }
 
 export const PRESUPUESTO_POR_DEFECTO: IGroupPresupuesto = {
@@ -29,7 +30,8 @@ export const PRESUPUESTO_POR_DEFECTO: IGroupPresupuesto = {
   ahorroObjetivo: 0,
   incluirOtrosGrupos: false,
   limitesCategoria: [],
-  avisos: true
+  avisos: true,
+  arrastre: true
 };
 
 export const MAX_LIMITES_CATEGORIA = 30;
@@ -64,7 +66,8 @@ const GroupSchema: Schema = new Schema({
         }, { _id: false })],
         default: []
       },
-      avisos: { type: Boolean, default: true }
+      avisos: { type: Boolean, default: true },
+      arrastre: { type: Boolean, default: true }
     }, { _id: false }),
     required: false
   }

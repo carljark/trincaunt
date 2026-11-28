@@ -381,6 +381,28 @@
     }
   }
 
+  // Botón de texto dentro de una fila del desglose (p. ej. cambiar el arrastre)
+  &__breakdown-action {
+    margin-left: map.get($spacing-scale, 2);
+    padding: map.get($spacing-scale, 1) map.get($spacing-scale, 2);
+    font-family: inherit;
+    font-size: map.get($font-sizes, sm);
+    font-weight: map.get($font-weights, medium);
+    color: $color-primary;
+    background: none;
+    border: none;
+    border-radius: $border-radius;
+    cursor: pointer;
+
+    &:hover {
+      background: rgba($color-primary, 0.08);
+    }
+
+    &:focus-visible {
+      outline: 2px solid $color-primary;
+    }
+  }
+
   &__breakdown-amount {
     @include money;
     margin: 0;

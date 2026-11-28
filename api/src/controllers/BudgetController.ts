@@ -59,6 +59,15 @@ export const markBudgetReminderDone = async (req: Request, res: Response, next: 
   } catch (error) { next(error); }
 };
 
+// Lo que sobró o faltó en el ciclo anterior: { destino: 'siguiente' | 'ahorro' }; DELETE lo deja pendiente
+export const setBudgetCarryover = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const destino = req.method === 'DELETE' ? null : req.body?.destino;
+    const summary = await budgetService.setCarryover(req.params.groupId, userIdOf(req), destino);
+    res.status(200).json({ status: 'success', data: summary });
+  } catch (error) { next(error); }
+};
+
 export const listRecurringItems = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const items = await budgetService.listRecurringItems(req.params.groupId, userIdOf(req));

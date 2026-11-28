@@ -4,7 +4,7 @@ import mongoose, { Schema, Document } from 'mongoose';
 // si ya se ha avisado por push y si el usuario lo ha marcado como hecho. Uno por grupo y clave.
 export interface IBudgetReminder extends Document {
   grupo_id: mongoose.Types.ObjectId;
-  clave: string;    // 'partida:<id>:<YYYY-MM-DD>' o 'hucha:<inicio del ciclo>'
+  clave: string;    // 'partida:<id>:<YYYY-MM-DD>', 'hucha:<inicio del ciclo>' o 'arrastre:<inicio del ciclo anterior>'
   avisado?: Date;   // push enviado
   hecho?: Date;     // marcado como hecho
 }

@@ -12,6 +12,18 @@ export interface IBudgetConfig {
   incluirOtrosGrupos: boolean;
   limitesCategoria?: ILimiteCategoria[];
   avisos?: boolean; // push al 80 % y al 100 %; sin valor, activados
+  arrastre?: boolean; // preguntar qué hacer con lo que sobró o faltó al acabar el ciclo; sin valor, sí
+}
+
+export type CarryoverDestino = 'siguiente' | 'ahorro';
+
+// Lo que sobró (saldo > 0) o faltó (< 0) en el ciclo anterior y lo que suma o resta a este
+export interface ICarryover {
+  ciclo: { inicio: string; fin: string };
+  saldo: number;
+  saldoActual?: number; // solo en el ciclo actual, si cambió desde que se decidió
+  destino: CarryoverDestino | null; // null: falta decidir
+  importe: number;
 }
 
 export interface ICategoryLimitStatus extends ILimiteCategoria {
@@ -54,7 +66,7 @@ export interface IRecurringItem {
 /** Algo que hacer a mano en el banco: lo de una partida con aviso, o mover dinero de la hucha. */
 export interface IBudgetReminder {
   clave: string;
-  tipo: 'partida' | 'hucha';
+  tipo: 'partida' | 'hucha' | 'arrastre';
   titulo: string;
   detalle: string;
   fecha: string;
@@ -107,6 +119,7 @@ export interface IBudgetSummary {
   ahorroObjetivo: number;
   gastosVariables: number;
   otrosGrupos: { total: number; grupos: { _id: string; nombre: string; total: number }[] } | null;
+  arrastre?: ICarryover | null;
   presupuestoGastable: number;
   gastado: number;
   disponible: number;

@@ -17,7 +17,7 @@ interface BudgetSettingsProps {
   categories?: string[];
 }
 
-const DEFAULTS: IBudgetConfig = { diaInicioCiclo: 1, ahorroObjetivo: 0, incluirOtrosGrupos: false, avisos: true };
+const DEFAULTS: IBudgetConfig = { diaInicioCiclo: 1, ahorroObjetivo: 0, incluirOtrosGrupos: false, avisos: true, arrastre: true };
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 
 // Tarjeta de la pestaña Grupo: activar el modo presupuesto personal y configurarlo
@@ -27,6 +27,7 @@ const BudgetSettings: React.FC<BudgetSettingsProps> = ({ tipo, presupuesto, memb
   const [ahorro, setAhorro] = useState(String(config.ahorroObjetivo));
   const [incluir, setIncluir] = useState(config.incluirOtrosGrupos);
   const [avisos, setAvisos] = useState(config.avisos !== false);
+  const [arrastre, setArrastre] = useState(config.arrastre !== false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,7 +38,8 @@ const BudgetSettings: React.FC<BudgetSettingsProps> = ({ tipo, presupuesto, memb
     setAhorro(String(config.ahorroObjetivo));
     setIncluir(config.incluirOtrosGrupos);
     setAvisos(config.avisos !== false);
-  }, [config.diaInicioCiclo, config.ahorroObjetivo, config.incluirOtrosGrupos, config.avisos]);
+    setArrastre(config.arrastre !== false);
+  }, [config.diaInicioCiclo, config.ahorroObjetivo, config.incluirOtrosGrupos, config.avisos, config.arrastre]);
 
   const save = async (change: BudgetSettingsChange) => {
     setBusy(true);
@@ -76,7 +78,7 @@ const BudgetSettings: React.FC<BudgetSettingsProps> = ({ tipo, presupuesto, memb
 
   const ahorroNumber = Number(ahorro.replace(',', '.'));
   const dirty = dia !== config.diaInicioCiclo || ahorroNumber !== config.ahorroObjetivo || incluir !== config.incluirOtrosGrupos
-    || avisos !== (config.avisos !== false);
+    || avisos !== (config.avisos !== false) || arrastre !== (config.arrastre !== false);
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -84,7 +86,7 @@ const BudgetSettings: React.FC<BudgetSettingsProps> = ({ tipo, presupuesto, memb
       setError('El ahorro no puede ser negativo.');
       return;
     }
-    void save({ presupuesto: { diaInicioCiclo: dia, ahorroObjetivo: Math.round(ahorroNumber * 100) / 100, incluirOtrosGrupos: incluir, avisos } });
+    void save({ presupuesto: { diaInicioCiclo: dia, ahorroObjetivo: Math.round(ahorroNumber * 100) / 100, incluirOtrosGrupos: incluir, avisos, arrastre } });
   };
 
   return (
@@ -155,6 +157,23 @@ const BudgetSettings: React.FC<BudgetSettingsProps> = ({ tipo, presupuesto, memb
               <span className="budget-settings__hint">
                 Del presupuesto del ciclo y de cada límite por categoría, una vez por ciclo. Llegan a los dispositivos
                 con las notificaciones activadas en Preferencias.
+              </span>
+            </span>
+          </label>
+
+          <label className="budget-settings__check">
+            <input
+              className="budget-settings__checkbox"
+              type="checkbox"
+              checked={arrastre}
+              onChange={e => { setArrastre(e.target.checked); setSaved(false); }}
+              disabled={!isOwner}
+            />
+            <span className="budget-settings__check-text">
+              Preguntar qué hago con lo que sobra o falta al acabar el ciclo
+              <span className="budget-settings__hint">
+                Lo que sobró puedes pasarlo al ciclo siguiente o dejarlo en el ahorro; lo que faltó se descuenta del
+                siguiente, salvo que lo cubras con ahorro.
               </span>
             </span>
           </label>

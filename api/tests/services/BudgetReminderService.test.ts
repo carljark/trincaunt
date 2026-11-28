@@ -16,9 +16,10 @@ const line = (recurrente_id: string, nombre: string, fecha: string, importe: num
   ({ recurrente_id, nombre, fecha, importe, estado: 'pendiente', ...extra });
 
 // Ciclo actual 28-oct a 28-nov y el siguiente; las facturas de cada uno
-const summaries = (overrides: { current?: object[]; next?: object[]; reservas?: object } = {}) => [
+const summaries = (overrides: { current?: object[]; next?: object[]; reservas?: object; arrastre?: object } = {}) => [
   {
     ciclo: { inicio: '2026-10-28', fin: '2026-11-28' },
+    arrastre: overrides.arrastre ?? null,
     facturas: { lineas: overrides.current ?? [] },
     reservas: overrides.reservas ?? { total: 0, lineas: [] }
   },
@@ -43,6 +44,25 @@ describe('BudgetReminderService', () => {
     vi.clearAllMocks();
     (RecurringItem.find as any).mockResolvedValue([extra]);
     (BudgetReminder.find as any).mockResolvedValue([]);
+  });
+
+  it('asks what to do with what was left or missing last cycle until it is decided', async () => {
+    (RecurringItem.find as any).mockResolvedValue([]);
+    const ciclo = { inicio: '2026-09-28', fin: '2026-10-28' };
+    const left = summaries({ arrastre: { ciclo, saldo: 120, destino: null, importe: 0 } });
+    const { service } = setup('2026-10-30T10:00:00Z', left);
+    const [reminder] = await service.list(groupId, userId);
+    expect(reminder).toMatchObject({ clave: 'arrastre:2026-09-28', tipo: 'arrastre', fecha: '2026-10-28', importe: 120 });
+    expect(plain(reminder.titulo)).toBe('El ciclo pasado te sobraron 120,00 €');
+    // Se resuelve decidiendo, no marcándolo como hecho
+    await expect(service.markDone(groupId, userId, 'arrastre:2026-09-28')).rejects.toMatchObject({ statusCode: 400 });
+
+    const missing = summaries({ arrastre: { ciclo, saldo: -80, destino: null, importe: -80 } });
+    expect(plain((await setup('2026-10-30T10:00:00Z', missing).service.list(groupId, userId))[0].titulo))
+      .toBe('El ciclo pasado te pasaste 80,00 €');
+
+    const decided = summaries({ arrastre: { ciclo, saldo: 120, destino: 'ahorro', importe: 0 } });
+    expect(await setup('2026-10-30T10:00:00Z', decided).service.list(groupId, userId)).toEqual([]);
   });
 
   it('reminds a manual payment from 3 days before until it is paid', async () => {

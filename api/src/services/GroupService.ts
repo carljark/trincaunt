@@ -61,12 +61,14 @@ export const validatePresupuesto = (input: unknown, current?: IGroupPresupuesto 
     throw new AppError('incluirOtrosGrupos debe ser verdadero o falso', 400);
   }
   if (typeof merged.avisos !== 'boolean') throw new AppError('avisos debe ser verdadero o falso', 400);
+  if (typeof merged.arrastre !== 'boolean') throw new AppError('arrastre debe ser verdadero o falso', 400);
   return {
     diaInicioCiclo: merged.diaInicioCiclo,
     ahorroObjetivo: Math.round(merged.ahorroObjetivo * 100) / 100,
     incluirOtrosGrupos: merged.incluirOtrosGrupos,
     limitesCategoria: validateLimites(merged.limitesCategoria),
-    avisos: merged.avisos
+    avisos: merged.avisos,
+    arrastre: merged.arrastre
   };
 };
 

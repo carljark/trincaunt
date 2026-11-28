@@ -61,7 +61,7 @@ describe('Trincaunt MCP server', () => {
   it('exposes the tools with read/destructive hints', async () => {
     const { tools } = await client.listTools();
     const byName = new Map(tools.map(t => [t.name, t]));
-    expect(byName.size).toBe(36);
+    expect(byName.size).toBe(37);
     expect(byName.get('delete_category_alias')!.annotations).toMatchObject({ destructiveHint: true });
     expect(byName.get('simulate_budget_forecast')!.annotations).toMatchObject({ readOnlyHint: true });
     expect(byName.get('remove_group_member')!.annotations).toMatchObject({ destructiveHint: true });

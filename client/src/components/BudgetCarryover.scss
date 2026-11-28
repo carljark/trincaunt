@@ -1,0 +1,68 @@
+@use 'sass:map';
+@use 'abstracts/variables' as *;
+@use 'abstracts/mixins' as *;
+
+// ============================================
+// SALDO DEL CICLO ANTERIOR (BEM: .budget-carryover), aviso en la pestaña Presupuesto
+// ============================================
+
+.budget-carryover {
+  @include section-card;
+  border-color: rgba($color-positive, 0.35);
+  background: rgba($color-positive, 0.05);
+
+  &--negative {
+    border-color: rgba($color-negative, 0.35);
+    background: rgba($color-negative, 0.05);
+  }
+
+  &__title {
+    @include section-title;
+  }
+
+  &__text {
+    margin: 0;
+    font-size: map.get($font-sizes, base);
+    line-height: $line-height-base;
+    color: $color-gray-700;
+  }
+
+  &__error {
+    margin: 0;
+    padding: map.get($spacing-scale, 2) map.get($spacing-scale, 3);
+    font-size: map.get($font-sizes, sm);
+    color: $color-negative;
+    background: rgba($color-negative, 0.08);
+    border-radius: $border-radius;
+  }
+
+  &__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: map.get($spacing-scale, 2);
+  }
+
+  &__button {
+    @include action-button;
+
+    @include respond-below(md) {
+      flex: 1;
+    }
+
+    &--primary {
+      color: white;
+      background: $color-primary;
+    }
+
+    &--secondary {
+      color: $color-gray-700;
+      background: $color-surface;
+      border-color: $color-gray-300;
+    }
+
+    &:disabled {
+      opacity: 0.6;
+      cursor: default;
+    }
+  }
+}

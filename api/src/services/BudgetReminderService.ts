@@ -13,7 +13,7 @@ const PUSH_HASTA = 22;
 
 export interface BudgetReminderItem {
   clave: string;
-  tipo: 'partida' | 'hucha';
+  tipo: 'partida' | 'hucha' | 'arrastre';
   titulo: string;
   detalle: string;
   fecha: string; // YYYY-MM-DD: cuándo toca
@@ -58,7 +58,11 @@ export class BudgetReminderService {
 
   async markDone(groupId: string, userId: string, clave: string): Promise<void> {
     const reminders = await this.compute(groupId, userId);
-    if (!reminders.some(r => r.clave === clave)) throw new AppError('Recordatorio no encontrado', 404);
+    const reminder = reminders.find(r => r.clave === clave);
+    if (!reminder) throw new AppError('Recordatorio no encontrado', 404);
+    if (reminder.tipo === 'arrastre') {
+      throw new AppError('Este se resuelve decidiendo qué hacer con el saldo del ciclo anterior (siguiente o ahorro)', 400);
+    }
     await BudgetReminder.updateOne({ grupo_id: groupId, clave }, { $set: { hecho: this.now() } }, { upsert: true });
   }
 
@@ -118,7 +122,7 @@ export class BudgetReminderService {
       $or: [{ aviso: { $nin: [null, ''] } }, { 'pagosEspeciales.aviso': { $nin: [null, ''] } }]
     });
 
-    const reminders: BudgetReminderItem[] = [...this.huchaReminders(current, today)];
+    const reminders: BudgetReminderItem[] = [...this.carryoverReminders(current), ...this.huchaReminders(current, today)];
     const lines = [...current.facturas.lineas, ...next.facturas.lineas];
     for (const item of items) {
       for (const line of lines) {
@@ -138,6 +142,25 @@ export class BudgetReminderService {
       }
     }
     return reminders.sort((a, b) => a.fecha.localeCompare(b.fecha));
+  }
+
+  // Falta decidir qué hacer con lo que sobró o faltó en el ciclo anterior (se decide en la app)
+  private carryoverReminders(s: BudgetSummary): BudgetReminderItem[] {
+    const a = s.arrastre;
+    if (!a || a.destino !== null) return [];
+    const sobro = a.saldo > 0;
+    return [{
+      clave: `arrastre:${a.ciclo.inicio}`,
+      tipo: 'arrastre',
+      titulo: sobro
+        ? `El ciclo pasado te sobraron ${formatAmount(a.saldo)}`
+        : `El ciclo pasado te pasaste ${formatAmount(-a.saldo)}`,
+      detalle: sobro
+        ? 'Decide si los pasas a este ciclo o se quedan en el ahorro'
+        : 'Se descuentan de este ciclo, salvo que los cubras con ahorro',
+      fecha: s.ciclo.inicio,
+      importe: Math.abs(a.saldo)
+    }];
   }
 
   private huchaReminders(s: BudgetSummary, today: string): BudgetReminderItem[] {

@@ -1,4 +1,4 @@
-import { IBudgetConfig, IBudgetForecast, IBudgetScenario, IBudgetHistory, IBudgetReminder, IBudgetSummary, IIncome, IPagoEspecial, IRecurringItem } from '../types/budget';
+import { CarryoverDestino, IBudgetConfig, IBudgetForecast, IBudgetScenario, IBudgetHistory, IBudgetReminder, IBudgetSummary, IIncome, IPagoEspecial, IRecurringItem } from '../types/budget';
 
 const apiHost = import.meta.env.VITE_API_HOST;
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || '/api/v1';
@@ -40,6 +40,9 @@ export const budgetApi = {
     request<IBudgetReminder[]>(token, `/groups/${groupId}/budget/reminders`),
   markReminderDone: (token: string, groupId: string, clave: string) =>
     request<void>(token, `/groups/${groupId}/budget/reminders/done`, json('POST', { clave })),
+  // null: borra la decisión y vuelve a quedar pendiente
+  setCarryover: (token: string, groupId: string, destino: CarryoverDestino | null) =>
+    request<IBudgetSummary>(token, `/groups/${groupId}/budget/carryover`, destino === null ? { method: 'DELETE' } : json('PUT', { destino })),
 
   listRecurringItems: (token: string, groupId: string) =>
     request<IRecurringItem[]>(token, `/groups/${groupId}/recurring-items`),

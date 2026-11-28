@@ -23,7 +23,8 @@ vi.mock('../utils/budgetApi', () => ({
     deleteIncome: vi.fn(),
     deleteExpense: vi.fn(),
     getReminders: vi.fn(),
-    markReminderDone: vi.fn()
+    markReminderDone: vi.fn(),
+    setCarryover: vi.fn()
   }
 }));
 
@@ -300,6 +301,49 @@ describe('BudgetTab', () => {
     fireEvent.click(within(card).getByRole('button', { name: 'Hecho: Pide la amortización anticipada' }));
     expect(api.markReminderDone).toHaveBeenCalledWith('tok', 'g1', 'partida:extra:2026-12-01');
     expect(within(card).queryByText('Pide la amortización anticipada')).not.toBeInTheDocument();
+  });
+
+  it('asks what to do with last cycle\'s surplus and keeps its reminder out of the bank list', async () => {
+    const ciclo = { inicio: '2026-09-28', fin: '2026-10-28' };
+    api.getSummary.mockResolvedValue(summary({ arrastre: { ciclo, saldo: 120, destino: null, importe: 0 } }));
+    api.getReminders.mockResolvedValue([
+      { clave: 'arrastre:2026-09-28', tipo: 'arrastre', titulo: 'El ciclo pasado te sobraron 120,00 €', detalle: '', fecha: '2026-10-28', importe: 120 }
+    ]);
+    renderTab();
+    const card = await screen.findByRole('region', { name: 'Saldo del ciclo anterior' });
+    expect(normalize(within(card).getByRole('heading').textContent)).toBe('El ciclo pasado te sobraron 120,00 €');
+    expect(screen.queryByRole('region', { name: 'Por hacer en el banco' })).not.toBeInTheDocument();
+
+    api.getSummary.mockResolvedValue(summary({ arrastre: { ciclo, saldo: 120, destino: 'siguiente', importe: 120 } }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Sumar a este ciclo' }));
+    await waitFor(() => expect(api.setCarryover).toHaveBeenCalledWith('tok', 'g1', 'siguiente'));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Saldo del ciclo anterior' })).not.toBeInTheDocument());
+    openSection('Cómo sale la cuenta');
+    expect(screen.getByText('Del ciclo anterior')).toBeInTheDocument();
+    expect(screen.getByText(/^\+120,00/)).toBeInTheDocument();
+    // Cambiar borra la decisión y vuelve a preguntar
+    fireEvent.click(screen.getByRole('button', { name: 'Cambiar' }));
+    await waitFor(() => expect(api.setCarryover).toHaveBeenLastCalledWith('tok', 'g1', null));
+  });
+
+  it('takes a deficit off this cycle and lets it be covered with savings', async () => {
+    api.getSummary.mockResolvedValue(summary({ arrastre: { ciclo: { inicio: '2026-09-28', fin: '2026-10-28' }, saldo: -80, destino: null, importe: -80 } }));
+    renderTab();
+    const card = await screen.findByRole('region', { name: 'Saldo del ciclo anterior' });
+    expect(normalize(within(card).getByRole('heading').textContent)).toBe('El ciclo pasado te pasaste 80,00 €');
+    fireEvent.click(within(card).getByRole('button', { name: 'Lo cubro con ahorro' }));
+    await waitFor(() => expect(api.setCarryover).toHaveBeenCalledWith('tok', 'g1', 'ahorro'));
+  });
+
+  it('offers to update a decision when the previous cycle changed afterwards', async () => {
+    api.getSummary.mockResolvedValue(summary({
+      arrastre: { ciclo: { inicio: '2026-09-28', fin: '2026-10-28' }, saldo: 120, saldoActual: 90, destino: 'siguiente', importe: 120 }
+    }));
+    renderTab();
+    const card = await screen.findByRole('region', { name: 'Saldo del ciclo anterior' });
+    expect(within(card).getByRole('heading')).toHaveTextContent('El ciclo anterior ha cambiado');
+    fireEvent.click(within(card).getByRole('button', { name: 'Actualizar' }));
+    await waitFor(() => expect(api.setCarryover).toHaveBeenCalledWith('tok', 'g1', 'siguiente'));
   });
 
   it('saves a reminder for a bill paid by hand', async () => {
