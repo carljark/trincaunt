@@ -766,7 +766,7 @@ const GroupDetailPage: React.FC = () => {
       { id: 'expenses', label: 'Gastos' },
       { id: 'graph', label: 'Gráfico' },
       { id: 'notes', label: 'Notas' },
-      { id: 'group', label: 'Grupo' },
+      { id: 'group', label: 'Ajustes' },
       ...editTab,
     ]
     : [
@@ -824,7 +824,16 @@ const GroupDetailPage: React.FC = () => {
       )}
 
       {!isGlobal && isPersonal && activeTab === 'budget' && groupId && token && (
-        <BudgetTab groupId={groupId} token={token} refreshKey={budgetVersion} onExpensesChanged={fetchGroupData} />
+        <BudgetTab
+          groupId={groupId}
+          token={token}
+          refreshKey={budgetVersion}
+          onExpensesChanged={fetchGroupData}
+          categories={allCategories}
+          onSaveLimits={group?.creado_por === user?._id
+            ? limitesCategoria => handleUpdateBudget({ presupuesto: { limitesCategoria } })
+            : undefined}
+        />
       )}
 
       {activeTab === 'graph' && (

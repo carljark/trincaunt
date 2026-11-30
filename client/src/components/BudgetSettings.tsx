@@ -20,7 +20,7 @@ interface BudgetSettingsProps {
 const DEFAULTS: IBudgetConfig = { diaInicioCiclo: 1, ahorroObjetivo: 0, incluirOtrosGrupos: false, avisos: true, arrastre: true };
 const DAYS = Array.from({ length: 31 }, (_, i) => i + 1);
 
-// Tarjeta de la pestaña Grupo: activar el modo presupuesto personal y configurarlo
+// Tarjeta de la pestaña Ajustes (Grupo en los compartidos): activar el modo presupuesto personal y configurarlo
 const BudgetSettings: React.FC<BudgetSettingsProps> = ({ tipo, presupuesto, memberCount, isOwner, onSave, categories = [] }) => {
   const config = { ...DEFAULTS, ...presupuesto };
   const [dia, setDia] = useState(config.diaInicioCiclo);

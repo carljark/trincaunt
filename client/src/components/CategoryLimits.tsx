@@ -9,6 +9,8 @@ interface CategoryLimitsProps {
   categories: string[];
   isOwner: boolean;
   onSave: (limites: ILimiteCategoria[]) => Promise<boolean>;
+  // Dentro de un diálogo (que ya lleva el título): sin tarjeta ni título propios
+  embedded?: boolean;
 }
 
 interface Row {
@@ -21,8 +23,8 @@ const parseAmount = (value: string) => Number(value.trim().replace(',', '.'));
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const sameName = (a: string, b: string) => a.trim().toLocaleLowerCase('es') === b.trim().toLocaleLowerCase('es');
 
-// Tarjeta de Ajustes: un tope de gasto por ciclo para las categorías que se quieran vigilar
-const CategoryLimits: React.FC<CategoryLimitsProps> = ({ limites, categories, isOwner, onSave }) => {
+// Tarjeta de Ajustes (y diálogo del Presupuesto): un tope de gasto por ciclo para las categorías que se quieran vigilar
+const CategoryLimits: React.FC<CategoryLimitsProps> = ({ limites, categories, isOwner, onSave, embedded = false }) => {
   const listId = useId();
   const [rows, setRows] = useState<Row[]>(() => toRows(limites));
   const [newCategory, setNewCategory] = useState('');
@@ -82,8 +84,8 @@ const CategoryLimits: React.FC<CategoryLimitsProps> = ({ limites, categories, is
   if (!isOwner && limites.length === 0) return null;
 
   return (
-    <section className="category-limits">
-      <h3 className="category-limits__title">Límites por categoría</h3>
+    <section className={`category-limits ${embedded ? 'category-limits--embedded' : ''}`}>
+      {!embedded && <h3 className="category-limits__title">Límites por categoría</h3>}
       <p className="category-limits__hint">
         Un tope de gasto por ciclo para lo que quieras vigilar (ocio, restaurantes…). Cuentan también sus alias; las
         facturas fijas no.
