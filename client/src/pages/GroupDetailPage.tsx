@@ -766,7 +766,7 @@ const GroupDetailPage: React.FC = () => {
       { id: 'expenses', label: 'Gastos' },
       { id: 'graph', label: 'Gráfico' },
       { id: 'notes', label: 'Notas' },
-      { id: 'group', label: 'Grupo' },
+      { id: 'group', label: 'Ajustes' },
       ...editTab,
     ]
     : [
