@@ -9,6 +9,9 @@ const PRESETS = [
   { value: 'year', label: 'Año' }
 ];
 
+// Solo en los grupos de presupuesto: del día de cobro al día antes del siguiente
+const CYCLE_PRESET = { value: 'cycle', label: 'Ciclo' };
+
 interface ExpenseFiltersProps {
   search: string;
   onSearchChange: (value: string) => void;
@@ -16,10 +19,11 @@ interface ExpenseFiltersProps {
   onDatePresetClick: (preset: string) => void;
   hasAdvancedFilters: boolean;
   onOpenAdvancedFilters: () => void;
+  showCycle?: boolean;
 }
 
 const ExpenseFilters: React.FC<ExpenseFiltersProps> = ({
-  search, onSearchChange, datePreset, onDatePresetClick, hasAdvancedFilters, onOpenAdvancedFilters
+  search, onSearchChange, datePreset, onDatePresetClick, hasAdvancedFilters, onOpenAdvancedFilters, showCycle = false
 }) => (
   <div className="expense-filters">
     <div className="expense-filters__search-row">
@@ -47,7 +51,7 @@ const ExpenseFilters: React.FC<ExpenseFiltersProps> = ({
 
     {/* Pulsar el periodo activo lo desactiva (lo gestiona onDatePresetClick) */}
     <div className="expense-filters__presets" role="group" aria-label="Periodo">
-      {PRESETS.map(p => (
+      {(showCycle ? [...PRESETS, CYCLE_PRESET] : PRESETS).map(p => (
         <button
           key={p.value}
           type="button"

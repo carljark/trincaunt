@@ -81,7 +81,9 @@ $control-height: 2.75rem;
   // Control segmentado
   &__presets {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    // Una columna por periodo: 4, o 5 con «Ciclo» en los grupos de presupuesto
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
     gap: 2px;
     padding: 2px;
     background: $color-gray-200;
