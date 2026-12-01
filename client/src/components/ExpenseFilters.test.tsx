@@ -33,6 +33,19 @@ describe('ExpenseFilters', () => {
     expect(props.onDatePresetClick).toHaveBeenCalledWith('week');
   });
 
+  it('offers the budget cycle only when asked', () => {
+    renderFilters();
+    expect(screen.queryByRole('button', { name: 'Ciclo' })).not.toBeInTheDocument();
+  });
+
+  it('reports clicks on the budget cycle', () => {
+    const props = renderFilters({ showCycle: true, datePreset: 'cycle' });
+    const cycle = screen.getByRole('button', { name: 'Ciclo' });
+    expect(cycle).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(cycle);
+    expect(props.onDatePresetClick).toHaveBeenCalledWith('cycle');
+  });
+
   it('flags active advanced filters and opens the modal', () => {
     const props = renderFilters({ hasAdvancedFilters: true });
     fireEvent.click(screen.getByRole('button', { name: 'Filtros avanzados (activos)' }));

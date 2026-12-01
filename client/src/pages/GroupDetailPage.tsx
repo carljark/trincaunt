@@ -43,10 +43,18 @@ export const sumTransactionsToMe = (
 
 import './GroupDetailPage.scss';
 import ExpenseFilters from '../components/ExpenseFilters';
+import { averagePerDay, currentCycleRange } from '../utils/expensePeriod';
 import ExpenseList from '../components/ExpenseList';
 
 const apiHost = import.meta.env.VITE_API_HOST;
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+
+const formatDateLocal = (d: Date) => {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+};
 
 const GroupDetailPage: React.FC = () => {
   const { groupId } = useParams<{ groupId: string }>();
@@ -63,7 +71,6 @@ const GroupDetailPage: React.FC = () => {
   const [, setPaymentHistory] = useState<IDebtTransaction[]>([]);
   const [showRecordPaymentModal, setShowRecordPaymentModal] = useState<boolean>(false);
   const [totalExpenses, setTotalExpenses] = useState<number>(0);
-  const [averageExpense, setAverageExpense] = useState<number>(0);
   const [myTotalExpenses, setMyTotalExpenses] = useState<number>(0);
   const [myTotalExpensesPay, setMyTotalExpensesPay] = useState<number>(0);
   const [myTotalDebt, setMyTotalDebt] = useState<number>(0);
@@ -190,6 +197,11 @@ const GroupDetailPage: React.FC = () => {
   }, [token, isGlobal, groupId]);
 
   const setDatePreset = useCallback((preset: string | null) => {
+    // Las fechas del ciclo dependen del día de cobro del grupo: las pone el efecto de más abajo
+    if (preset === 'cycle') {
+      setDateFilterPreset('cycle');
+      return;
+    }
     if (!preset) {
       setDateFilterPreset(null);
       setDateFromFilter('');
@@ -223,17 +235,24 @@ const GroupDetailPage: React.FC = () => {
         return;
     }
 
-    const formatDateLocal = (d: Date) => {
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      const dd = String(d.getDate()).padStart(2, '0');
-      return `${yyyy}-${mm}-${dd}`;
-    };
-
     setDateFilterPreset(preset);
     setDateFromFilter(formatDateLocal(fromDate));
     setDateToFilter(formatDateLocal(toDate));
   }, []); // Stable function
+
+  // Ciclo: del día de cobro al día antes del siguiente. Se recalcula si cambia el día de cobro,
+  // y se quita si el grupo deja de ser de presupuesto.
+  const cycleStartDay = group?.tipo === 'personal' ? (group.presupuesto?.diaInicioCiclo ?? 1) : null;
+  useEffect(() => {
+    if (dateFilterPreset !== 'cycle' || !group) return;
+    if (cycleStartDay === null) {
+      setDatePreset(null);
+      return;
+    }
+    const { from, to } = currentCycleRange(new Date(), cycleStartDay);
+    setDateFromFilter(formatDateLocal(from));
+    setDateToFilter(formatDateLocal(to));
+  }, [dateFilterPreset, cycleStartDay, group, setDatePreset]);
 
   const handleDatePresetClick = useCallback((preset: string) => {
     if (preset === dateFilterPreset) {
@@ -336,6 +355,8 @@ const GroupDetailPage: React.FC = () => {
   });
 
   const totalFilteredExpenses = filteredExpenses.reduce((sum, expense) => sum + expense.monto, 0);
+  // Media diaria: del primer al último día con gastos de lo filtrado, contando los días sin gastos de en medio
+  const averageExpense = averagePerDay(filteredExpenses);
 
   // Filtros del modal avanzado; las fechas solo cuentan si no vienen de un periodo rápido
   // Tener todas las categorías marcadas no filtra nada
@@ -435,34 +456,6 @@ const GroupDetailPage: React.FC = () => {
     }
   };
 
-  useEffect(() => {
-    if (filteredExpenses.length > 0) {
-      const dates = filteredExpenses.map(expense => new Date(expense.fecha).getTime());
-      let start: Date;
-      if (dateFromFilter) {
-        const [y, m, d] = dateFromFilter.split('-');
-        start = new Date(Number(y), Number(m) - 1, Number(d));
-      } else {
-        const minD = new Date(Math.min(...dates));
-        start = new Date(minD.getFullYear(), minD.getMonth(), minD.getDate());
-      }
-
-      let end: Date;
-      if (dateToFilter) {
-        const [y, m, d] = dateToFilter.split('-');
-        end = new Date(Number(y), Number(m) - 1, Number(d));
-      } else {
-        const maxD = new Date(Math.max(...dates));
-        end = new Date(maxD.getFullYear(), maxD.getMonth(), maxD.getDate());
-      }
-      
-      const numberOfDays = Math.round((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24)) + 1;
-      
-      setAverageExpense(numberOfDays > 0 ? totalFilteredExpenses / numberOfDays : 0);
-    } else {
-      setAverageExpense(0);
-    }
-  }, [filteredExpenses, totalFilteredExpenses, dateFromFilter, dateToFilter]);
 
   const fetchGlobalData = useCallback(async () => {
     if (!token) return;
@@ -857,6 +850,7 @@ const GroupDetailPage: React.FC = () => {
             onDatePresetClick={handleDatePresetClick}
             hasAdvancedFilters={hasAdvancedFilters}
             onOpenAdvancedFilters={() => setShowAdvancedFiltersModal(true)}
+            showCycle={isPersonal}
           />
 
           {activeTab === 'edit' && !isGlobal && (
