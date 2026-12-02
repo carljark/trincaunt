@@ -1,4 +1,4 @@
-import { CarryoverDestino, IBudgetConfig, IBudgetForecast, IBudgetScenario, IBudgetHistory, IBudgetReminder, IBudgetSummary, IIncome, IPagoEspecial, IRecurringItem } from '../types/budget';
+import { CarryoverDestino, IBudgetConfig, IBudgetForecast, IBudgetScenario, IBudgetHistory, IBudgetReminder, IBudgetSummary, IExpenseFund, IIncome, IPagoEspecial, IRecurringItem } from '../types/budget';
 
 const apiHost = import.meta.env.VITE_API_HOST;
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || '/api/v1';
@@ -64,6 +64,9 @@ export const budgetApi = {
   deleteExpense: (token: string, expenseId: string) =>
     request<void>(token, `/expenses/${expenseId}`, { method: 'DELETE' }),
   // true: el gasto se pagó con el ingreso asignado a su categoría; null: con la cuenta (lo normal)
+  // Ingresos asignados a una categoría que pueden pagar los gastos de este grupo
+  getExpenseFunds: (token: string, groupId: string) =>
+    request<IExpenseFund[]>(token, `/groups/${groupId}/expense-funds`),
   setPaidWithFund: (token: string, expenseId: string, pagadoConSaldo: true | null) =>
     request<unknown>(token, `/expenses/${expenseId}`, json('PUT', { pagadoConSaldo })),
 

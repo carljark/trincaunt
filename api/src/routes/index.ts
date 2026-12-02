@@ -132,6 +132,7 @@ router.get('/groups/:groupId/budget/reminders', protect, BudgetController.getBud
 router.post('/groups/:groupId/budget/reminders/done', protect, BudgetController.markBudgetReminderDone);
 router.put('/groups/:groupId/budget/carryover', protect, BudgetController.setBudgetCarryover);
 router.delete('/groups/:groupId/budget/carryover', protect, BudgetController.setBudgetCarryover);
+router.get('/groups/:groupId/expense-funds', protect, BudgetController.getExpenseFunds);
 router.get('/groups/:groupId/recurring-items', protect, BudgetController.listRecurringItems);
 router.post('/groups/:groupId/recurring-items', protect, BudgetController.createRecurringItem);
 router.put('/recurring-items/:itemId', protect, BudgetController.updateRecurringItem);

@@ -68,6 +68,13 @@ export const setBudgetCarryover = async (req: Request, res: Response, next: Next
   } catch (error) { next(error); }
 };
 
+export const getExpenseFunds = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const funds = await budgetService.fundsForExpenses(req.params.groupId, userIdOf(req));
+    res.status(200).json({ status: 'success', data: funds });
+  } catch (error) { next(error); }
+};
+
 export const listRecurringItems = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const items = await budgetService.listRecurringItems(req.params.groupId, userIdOf(req));
