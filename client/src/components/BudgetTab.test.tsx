@@ -497,16 +497,20 @@ describe('BudgetTab', () => {
     expect(screen.getAllByText('Tu parte en otros grupos')).toHaveLength(2); // desglose y tarjeta
   });
 
-  it('shows an income assigned to a category apart, and lets an expense be paid from the account', async () => {
+  it('shows an income assigned to a category apart, and lets each expense be marked as paid with it', async () => {
     const onExpensesChanged = vi.fn();
     api.getSummary.mockResolvedValue(summary({
-      gastado: 50,
+      gastado: 75,
       saldosAsignados: {
         cubierto: 100,
         lineas: [{
-          recurrente_id: 'cobee', nombre: 'Cobee', categoria: 'Fiesta', importe: 220, recibido: 220, previsto: 0, gastado: 100, restante: 120,
-          lineas: [{ recurrente_id: 'cobee', nombre: 'Cobee', fecha: '2026-10-29', importe: 220, estado: 'recibido', movimiento_id: 'inc-2' }],
+          recurrente_id: 'cobee', nombre: 'Cobee', categoria: 'Fiesta', importe: 440, recibido: 220, previsto: 220, gastado: 100, restante: 120,
+          lineas: [
+            { recurrente_id: 'cobee', nombre: 'Cobee', fecha: '2026-10-29', importe: 220, estado: 'recibido', movimiento_id: 'inc-2' },
+            { recurrente_id: 'cobee', nombre: 'Cobee', fecha: '2026-11-15', importe: 220, estado: 'previsto' }
+          ],
           gastos: [
+            { _id: 'cervezas', grupo_id: 'g1', descripcion: 'Cervezas', fecha: '2026-10-28', importe: 12, cubierto: 0, pagadoConSaldo: true },
             { _id: 'disco', grupo_id: 'g1', descripcion: 'Discoteca', fecha: '2026-10-30', importe: 100, cubierto: 100, pagadoConSaldo: true },
             { _id: 'ron', grupo_id: 'g1', descripcion: 'Ron del súper', fecha: '2026-11-01', importe: 25, cubierto: 0, pagadoConSaldo: false }
           ]
@@ -516,9 +520,10 @@ describe('BudgetTab', () => {
     renderTab({ onExpensesChanged });
     await screen.findByText('Ciclo actual');
 
-    expect(screen.getByRole('button', { name: /^Saldos asignados Cobee: quedan 120,00\s€$/ })).toBeInTheDocument();
-    openSection('Saldos asignados');
-    expect(normalize(screen.getByText(/gastado 100,00/).textContent)).toBe('220,00 € · gastado 100,00 € · queda 120,00 €');
+    // Con un cobro pendiente, la sección ya sale abierta
+    expect(screen.getByRole('button', { name: /^Saldos asignados Cobee: quedan 120,00\s€$/, expanded: true })).toBeInTheDocument();
+    expect(normalize(screen.getByText(/gastado 100,00/).textContent)).toBe('220,00 € · gastado 100,00 € · queda 120,00 € · 220,00 € llegan el 15 nov');
+    expect(screen.getByText(/sin saldo de Cobee ese día/)).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Discoteca pagado con Cobee' })).toBeChecked();
     const ron = screen.getByRole('checkbox', { name: 'Ron del súper pagado con Cobee' });
     expect(ron).not.toBeChecked();
@@ -526,10 +531,10 @@ describe('BudgetTab', () => {
     openSection('Cómo sale la cuenta');
     expect(screen.getByText('Pagado con saldos asignados (Cobee)')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Discoteca pagado con Cobee' }));
-    await waitFor(() => expect(api.setPaidWithFund).toHaveBeenCalledWith('tok', 'disco', false));
     fireEvent.click(ron);
-    await waitFor(() => expect(api.setPaidWithFund).toHaveBeenCalledWith('tok', 'ron', null));
+    await waitFor(() => expect(api.setPaidWithFund).toHaveBeenCalledWith('tok', 'ron', true));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Discoteca pagado con Cobee' }));
+    await waitFor(() => expect(api.setPaidWithFund).toHaveBeenCalledWith('tok', 'disco', null));
     await waitFor(() => expect(onExpensesChanged).toHaveBeenCalledTimes(2));
   });
 

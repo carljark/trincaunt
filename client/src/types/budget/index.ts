@@ -113,19 +113,20 @@ export interface IAssignedFundExpense {
   fecha: string;
   importe: number;  // tu parte
   cubierto: number; // lo que pagó el saldo
-  pagadoConSaldo: boolean; // false: se marcó como pagado con la cuenta
+  pagadoConSaldo: boolean; // true: se marcó como pagado con el saldo
 }
 
-// Ingreso asignado a una categoría: saldo propio que no pasa al ciclo siguiente
+// Ingreso asignado a una categoría: saldo propio que no pasa al ciclo siguiente. Solo paga
+// los gastos marcados, con lo ya cobrado y desde el día en que entró
 export interface IAssignedFund {
   recurrente_id: string;
   nombre: string;
   categoria: string;
-  importe: number;
+  importe: number;  // recibido + previsto
   recibido: number;
-  previsto: number;
+  previsto: number; // aún no paga nada
   gastado: number;
-  restante: number;
+  restante: number; // recibido - gastado
   lineas: IBudgetLine<'recibido' | 'previsto'>[];
   gastos: IAssignedFundExpense[];
 }

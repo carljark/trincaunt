@@ -63,8 +63,8 @@ export const budgetApi = {
 
   deleteExpense: (token: string, expenseId: string) =>
     request<void>(token, `/expenses/${expenseId}`, { method: 'DELETE' }),
-  // false: el gasto se pagó con la cuenta, no con el saldo asignado de su categoría; null: lo normal
-  setPaidWithFund: (token: string, expenseId: string, pagadoConSaldo: false | null) =>
+  // true: el gasto se pagó con el ingreso asignado a su categoría; null: con la cuenta (lo normal)
+  setPaidWithFund: (token: string, expenseId: string, pagadoConSaldo: true | null) =>
     request<unknown>(token, `/expenses/${expenseId}`, json('PUT', { pagadoConSaldo })),
 
   updateGroup: (token: string, groupId: string, data: { tipo?: 'compartido' | 'personal'; presupuesto?: Partial<IBudgetConfig> }) =>
