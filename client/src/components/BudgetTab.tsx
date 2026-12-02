@@ -48,7 +48,7 @@ const VIEWS: { id: View; label: string }[] = [
   { id: 'partidas', label: 'Partidas' }
 ];
 
-type SectionId = 'cuenta' | 'limites' | 'facturas' | 'huchas' | 'ingresos' | 'otros';
+type SectionId = 'cuenta' | 'limites' | 'saldos' | 'facturas' | 'huchas' | 'ingresos' | 'otros';
 
 interface SectionProps {
   id: SectionId;
@@ -176,6 +176,18 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
     setChangeKey(k => k + 1);
   };
 
+  // Marca un gasto como pagado con la cuenta (no con el saldo asignado) o lo devuelve a lo normal
+  const togglePaidWithFund = async (expenseId: string, conSaldo: boolean) => {
+    try {
+      await budgetApi.setPaidWithFund(token, expenseId, conSaldo ? null : false);
+      await load();
+      setChangeKey(k => k + 1);
+      onExpensesChanged?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'No se pudo cambiar el gasto.');
+    }
+  };
+
   const saveItem = (data: RecurringItemInput) => {
     if (dialog?.kind !== 'item') return Promise.resolve();
     const { item } = dialog;
@@ -261,6 +273,8 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
   const limitesCerca = limites.filter(l => l.restante >= 0 && l.porcentaje >= 80).length;
   const facturasPendientes = summary.facturas.lineas.filter(l => l.estado === 'pendiente');
   const ingresosPrevistos = summary.ingresos.lineas.filter(l => l.estado === 'previsto');
+  const saldos = summary.saldosAsignados?.lineas ?? [];
+  const saldosPorCobrar = saldos.flatMap(f => f.lineas).filter(l => l.estado === 'previsto');
 
   return (
     <div className="budget">
@@ -448,6 +462,14 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
                     <dd className="budget__breakdown-amount">−{formatEuros(summary.otrosGrupos.total)}</dd>
                   </div>
                 )}
+                {(summary.saldosAsignados?.cubierto ?? 0) > 0 && (
+                  <div className="budget__breakdown-row">
+                    <dt>Pagado con saldos asignados ({saldos.filter(f => f.gastado > 0).map(f => f.nombre).join(', ')})</dt>
+                    <dd className="budget__breakdown-amount budget__breakdown-amount--positive">
+                      +{formatEuros(summary.saldosAsignados!.cubierto)}
+                    </dd>
+                  </div>
+                )}
                 <div className="budget__breakdown-row budget__breakdown-row--total">
                   <dt>{summary.disponible < 0 ? 'Te has pasado' : 'Disponible'}</dt>
                   <dd className={`budget__breakdown-amount ${negative ? 'budget__breakdown-amount--negative' : ''}`}>
@@ -509,6 +531,74 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
                       <span className="budget__limit-detail">
                         {formatEuros(l.gastado)} de {formatEuros(l.limite)} · {l.porcentaje} %
                       </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            )
+          })}
+
+          {saldos.length > 0 && renderSection({
+            id: 'saldos',
+            title: 'Saldos asignados',
+            resumen: saldos.map(f => `${f.nombre}: quedan ${formatEuros(f.restante)}`).join(' · '),
+            tono: saldosPorCobrar.some(l => l.fecha < today) ? 'warning' : undefined,
+            atencion: saldosPorCobrar.length > 0,
+            children: (
+              <ul className="budget__limits">
+                {saldos.map(f => {
+                  const porcentaje = f.importe > 0 ? Math.round(f.gastado / f.importe * 100) : 100;
+                  const level = f.restante <= 0 ? 'warning' : 'ok';
+                  return (
+                    <li key={f.recurrente_id} className="budget__limit">
+                      <div className="budget__limit-header">
+                        <span className="budget__limit-name">{f.nombre} · {f.categoria}</span>
+                        <span className={`budget__limit-left budget__limit-left--${level}`}>Quedan {formatEuros(f.restante)}</span>
+                      </div>
+                      <div
+                        className="budget__limit-track"
+                        role="progressbar"
+                        aria-label={`Gastado de ${f.nombre}`}
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={Math.min(100, porcentaje)}
+                      >
+                        <span className={`budget__limit-bar budget__limit-bar--${level}`} style={{ width: `${Math.min(100, porcentaje)}%` }} />
+                      </div>
+                      <span className="budget__limit-detail">
+                        {formatEuros(f.importe)}{f.previsto > 0 ? ` (${formatEuros(f.previsto)} por cobrar)` : ''} · gastado {formatEuros(f.gastado)} · queda {formatEuros(f.restante)}
+                      </span>
+                      <ul className="budget__lines">
+                        {f.lineas.map(line => renderLine(line, 'ingreso'))}
+                        {f.gastos.map(g => (
+                          <li key={g._id} className="budget__line">
+                            <span className="budget__line-text">
+                              <span className="budget__line-name">{g.descripcion}</span>
+                              <span className="budget__line-meta">
+                                {formatShortDate(g.fecha)} · {formatEuros(g.importe)}
+                                {!g.pagadoConSaldo
+                                  ? ' · con la cuenta'
+                                  : g.cubierto < g.importe
+                                    ? ` · ${formatEuros(g.cubierto)} de ${f.nombre}, el resto de la cuenta`
+                                    : ''}
+                              </span>
+                            </span>
+                            <label className="budget__fund-check">
+                              <input
+                                className="budget__fund-checkbox"
+                                type="checkbox"
+                                checked={g.pagadoConSaldo}
+                                onChange={e => void togglePaidWithFund(g._id, e.target.checked)}
+                                aria-label={`${g.descripcion} pagado con ${f.nombre}`}
+                              />
+                              <span>{f.nombre}</span>
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                      {f.gastos.length === 0 && (
+                        <span className="budget__limit-detail">Aún no hay gastos de {f.categoria} en este ciclo.</span>
+                      )}
                     </li>
                   );
                 })}
@@ -671,6 +761,7 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
                             <span className="budget__line-meta">
                               {FRECUENCIA_LABELS[item.frecuencia]} · día {Number(item.fechaInicio.slice(8, 10))}
                               {item.prorratear ? huchaLabel(item.prorrateoDesde) : ''}
+                              {item.categoriaDestino ? ` · para ${item.categoriaDestino}` : ''}
                               {item.pagosEspeciales?.length
                                 ? ` · ${item.pagosEspeciales.length} ${item.pagosEspeciales.length === 1 ? 'pago especial' : 'pagos especiales'}`
                                 : ''}

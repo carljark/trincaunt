@@ -20,7 +20,8 @@ const request = async <T>(token: string, path: string, init: RequestInit = {}): 
 
 const json = (method: string, data: unknown): RequestInit => ({ method, body: JSON.stringify(data) });
 
-export type RecurringItemInput = Omit<IRecurringItem, '_id' | 'grupo_id' | 'fechaFin' | 'prorrateoDesde' | 'aviso' | 'pagosEspeciales'> & {
+export type RecurringItemInput = Omit<IRecurringItem, '_id' | 'grupo_id' | 'fechaFin' | 'prorrateoDesde' | 'aviso' | 'pagosEspeciales' | 'categoriaDestino'> & {
+  categoriaDestino?: string | null; // vacío o null lo quita
   pagosEspeciales?: IPagoEspecial[] | null; // la lista entera; null la quita
   aviso?: string | null; // vacío o null lo quita
   fechaFin?: string | null;
@@ -62,6 +63,9 @@ export const budgetApi = {
 
   deleteExpense: (token: string, expenseId: string) =>
     request<void>(token, `/expenses/${expenseId}`, { method: 'DELETE' }),
+  // false: el gasto se pagó con la cuenta, no con el saldo asignado de su categoría; null: lo normal
+  setPaidWithFund: (token: string, expenseId: string, pagadoConSaldo: false | null) =>
+    request<unknown>(token, `/expenses/${expenseId}`, json('PUT', { pagadoConSaldo })),
 
   updateGroup: (token: string, groupId: string, data: { tipo?: 'compartido' | 'personal'; presupuesto?: Partial<IBudgetConfig> }) =>
     request<unknown>(token, `/groups/${groupId}`, json('PUT', data))
