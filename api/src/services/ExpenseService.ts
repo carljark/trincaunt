@@ -67,6 +67,8 @@ export class ExpenseService {
       pagado_por: payerIds,
       participantes,
       asume_gasto: data.assumeExpense || false,
+      // Solo se guarda si se pagó con el ingreso asignado a su categoría (p. ej. Cobee)
+      pagadoConSaldo: (data as { pagadoConSaldo?: unknown }).pagadoConSaldo === true ? true : undefined,
       origen
     };
   }
@@ -450,10 +452,10 @@ export class ExpenseService {
     if (data.asume_gasto !== undefined) {
       expense.asume_gasto = data.asume_gasto;
     }
-    // null (o true) lo devuelve a lo normal: se paga con el saldo asignado de su categoría
+    // true: pagado con el ingreso asignado a su categoría; false o null lo devuelve a la cuenta
     const pagadoConSaldo = (data as { pagadoConSaldo?: unknown }).pagadoConSaldo;
-    if (pagadoConSaldo === false) expense.pagadoConSaldo = false;
-    else if (pagadoConSaldo === true || pagadoConSaldo === null) expense.set('pagadoConSaldo', undefined);
+    if (pagadoConSaldo === true) expense.pagadoConSaldo = true;
+    else if (pagadoConSaldo === false || pagadoConSaldo === null) expense.set('pagadoConSaldo', undefined);
 
     await expense.save();
     return expense;

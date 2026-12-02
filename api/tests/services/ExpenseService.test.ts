@@ -202,24 +202,34 @@ describe('ExpenseService Filtering', () => {
       return expense;
     };
 
-    it('marks an expense as paid from the account, not from its assigned income', async () => {
+    it('marks an expense as paid with its assigned income', async () => {
       const expense = doc();
-      await expenseService.updateExpense('e1', { pagadoConSaldo: false } as any);
-      expect(expense.pagadoConSaldo).toBe(false);
+      await expenseService.updateExpense('e1', { pagadoConSaldo: true } as any);
+      expect(expense.pagadoConSaldo).toBe(true);
       expect(expense.save).toHaveBeenCalled();
     });
 
-    it('goes back to normal with true or null, and is left alone when not sent', async () => {
-      for (const value of [true, null]) {
+    it('goes back to the account with false or null, and is left alone when not sent', async () => {
+      for (const value of [false, null]) {
         const expense = doc();
-        expense.pagadoConSaldo = false;
+        expense.pagadoConSaldo = true;
         await expenseService.updateExpense('e1', { pagadoConSaldo: value } as any);
         expect(expense.set).toHaveBeenCalledWith('pagadoConSaldo', undefined);
       }
       const expense = doc();
-      expense.pagadoConSaldo = false;
-      await expenseService.updateExpense('e1', { descripcion: 'Ron' } as any);
-      expect(expense.pagadoConSaldo).toBe(false);
+      expense.pagadoConSaldo = true;
+      await expenseService.updateExpense('e1', { descripcion: 'Copas' } as any);
+      expect(expense.pagadoConSaldo).toBe(true);
+    });
+
+    it('stores it on create only when it is true', async () => {
+      GroupMock.findById.mockResolvedValue({ _id: 'g1', miembros: ['u1'] } as any);
+      ExpenseMock.create.mockImplementation(async (data: any) => data);
+      const base = { grupo_id: 'g1', descripcion: 'Copas', monto: 10, pagado_por: ['u1'] };
+      const withIt: any = await expenseService.createExpense({ ...base, pagadoConSaldo: true } as any, 'u1');
+      const without: any = await expenseService.createExpense({ ...base, pagadoConSaldo: 'sí' } as any, 'u1');
+      expect(withIt.pagadoConSaldo).toBe(true);
+      expect(without.pagadoConSaldo).toBeUndefined();
     });
   });
 

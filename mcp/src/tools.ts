@@ -48,9 +48,14 @@ const id = z.string().regex(/^[a-f0-9]{24}$/i, 'Identificador de 24 caracteres h
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha AAAA-MM-DD');
 const amount = z.number().positive().describe('Importe en euros, mayor que 0');
 const categories = z.array(z.string().min(1)).describe('Categorías, p. ej. ["Comida", "Restaurantes"]');
+const pagadoConSaldo = z.boolean().describe(
+  'true: se pagó con el ingreso asignado a su categoría (p. ej. con la tarjeta de Cobee para Fiesta). Por defecto no: ' +
+    'sale de la cuenta. Solo paga con lo que ya había entrado ese día. false o null lo devuelve a la cuenta'
+);
 const categoriaDestino = z.string().max(50).describe(
   'Solo ingresos: categoría o alias a la que va este dinero (p. ej. Cobee → "Fiesta"). No suma al disponible general: ' +
-    'forma un saldo propio del que salen primero los gastos de esa categoría. Lo que sobra no pasa al ciclo siguiente. Vacío o null lo quita.'
+    'forma un saldo propio que paga los gastos de esa categoría marcados con pagadoConSaldo, solo con lo ya cobrado y ' +
+    'desde el día en que entró. Lo que sobra no pasa al ciclo siguiente. Vacío o null lo quita.'
 );
 
 // Tramos en que una partida se paga distinto (la lista entera sustituye a la anterior)
@@ -244,7 +249,8 @@ export const tools: ToolDef[] = [
       lugar: z.string().optional().describe('Lugar o comercio'),
       pagado_por: z.array(id).min(1).optional().describe('Ids de quienes pagan (por defecto, tú)'),
       participantes: z.array(id).min(1).optional().describe('Ids de quienes lo comparten (por defecto, todos)'),
-      asume_gasto: z.boolean().optional().describe('Quien paga asume el gasto entero: no se reparte')
+      asume_gasto: z.boolean().optional().describe('Quien paga asume el gasto entero: no se reparte'),
+      pagadoConSaldo: pagadoConSaldo.optional()
     },
     kind: 'write',
     run: async (api, a) => {
@@ -257,7 +263,8 @@ export const tools: ToolDef[] = [
         localization: a.lugar,
         pagado_por: a.pagado_por,
         participantes: a.participantes,
-        assumeExpense: a.asume_gasto
+        assumeExpense: a.asume_gasto,
+        pagadoConSaldo: a.pagadoConSaldo
       }));
       return summarizeExpense(created, new Map());
     }
@@ -276,9 +283,7 @@ export const tools: ToolDef[] = [
       lugar: z.string().optional(),
       pagado_por: z.array(id).min(1).optional(),
       participantes: z.array(id).min(1).optional(),
-      pagadoConSaldo: z.boolean().nullable().optional().describe(
-        'false: no se pagó con el ingreso asignado a su categoría (p. ej. Cobee para Fiesta) y sale entero de la cuenta; true o null lo devuelve a lo normal'
-      )
+      pagadoConSaldo: pagadoConSaldo.nullable().optional()
     },
     kind: 'write',
     run: async (api, { expenseId, lugar, ...rest }) => {

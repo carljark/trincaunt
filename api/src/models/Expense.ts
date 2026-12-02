@@ -14,8 +14,8 @@ export interface IExpense extends Document {
   // Gasto creado por otra aplicación: cuál y con qué id suyo (p. ej. una compra de cgsshoppings).
   // Es único por grupo, así repetir la petición no lo duplica.
   origen?: { app: string; ref: string };
-  // false: no se pagó con el saldo asignado de su categoría (p. ej. el alcohol del súper no se
-  // paga con la tarjeta de Cobee) y sale entero de la cuenta. Sin valor, se paga con él.
+  // true: se pagó con el ingreso asignado a su categoría (p. ej. con la tarjeta de Cobee). Sin
+  // valor, sale de la cuenta: no todo lo de Fiesta se puede pagar con la tarjeta.
   pagadoConSaldo?: boolean;
 }
 
