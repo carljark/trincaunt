@@ -15,6 +15,7 @@ vi.mock('../../src/models/RecurringItem');
 vi.mock('../../src/models/BudgetCarryover');
 
 const oid = () => new mongoose.Types.ObjectId();
+const round = (n: number) => Math.round(n * 100) / 100;
 const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
 
 const userId = oid().toString();
@@ -247,6 +248,116 @@ describe('BudgetService', () => {
     const summary = await service.getSummary(groupId, userId);
 
     expect(summary.facturas.lineas.find(l => l.recurrente_id === alquilerId.toString())).toMatchObject({ nombre: 'Alquiler', estado: 'pagada' });
+  });
+
+  describe('incomes assigned to a category', () => {
+    const cobeeId = oid();
+    const cobee = { _id: cobeeId, tipo: 'ingreso', nombre: 'Cobee', importe: 220, frecuencia: 'mensual', fechaInicio: d('2026-01-28'), activo: true, categoriaDestino: 'Fiesta' };
+    const gasto = (descripcion: string, monto: number, fecha: string, categoria: string[], extra: object = {}) =>
+      ({ _id: oid(), grupo_id: groupId, descripcion, monto, fecha: d(fecha), pagado_por: me, participantes: me, asume_gasto: false, categoria, ...extra });
+
+    beforeEach(() => {
+      (RecurringItem.find as vi.Mock).mockResolvedValue([...items, cobee]);
+      (CategoryAlias.find as vi.Mock).mockReturnValue({
+        lean: async () => [{ alias: 'Copas', mainCategories: ['Fiesta'], grupo_id: new mongoose.Types.ObjectId(groupId) }]
+      });
+    });
+
+    it('keeps the assigned income out of the general budget', async () => {
+      const summary = await service.getSummary(groupId, userId);
+
+      expect(summary.ingresos).toMatchObject({ recibidos: 2050, previstos: 0, total: 2050 });
+      expect(summary.ingresos.lineas.map(l => l.nombre)).toEqual(['Nómina']);
+      expect(summary.saldosAsignados.lineas).toEqual([expect.objectContaining({
+        recurrente_id: cobeeId.toString(), nombre: 'Cobee', categoria: 'Fiesta',
+        importe: 220, recibido: 0, previsto: 220, gastado: 0, restante: 220, gastos: []
+      })]);
+      expect(summary.saldosAsignados.lineas[0].lineas).toEqual([
+        { recurrente_id: cobeeId.toString(), nombre: 'Cobee', fecha: '2026-10-28', importe: 220, estado: 'previsto' }
+      ]);
+      // 2050 - 760 de facturas - 200 de ahorro - 150 gastado
+      expect(summary.disponible).toBe(940);
+    });
+
+    it('pays the expenses of its category (and aliases) first, and only the rest from the account', async () => {
+      (Group.findById as vi.Mock).mockResolvedValue(personalGroup({
+        diaInicioCiclo: 28, ahorroObjetivo: 0, incluirOtrosGrupos: false, limitesCategoria: [{ categoria: 'Fiesta', limite: 180 }]
+      }));
+      (Income.find as vi.Mock).mockResolvedValue([
+        ...incomes,
+        { _id: oid(), grupo_id: groupId, descripcion: 'Cobee', monto: 220, fecha: d('2026-10-29'), recurrente_id: cobeeId }
+      ]);
+      const ron = gasto('Ron del súper', 25, '2026-11-01', ['Fiesta'], { pagadoConSaldo: false });
+      (Expense.find as vi.Mock).mockResolvedValue([
+        gasto('Discoteca', 150, '2026-10-30', ['fiesta']),
+        ron,
+        gasto('Copas', 100, '2026-11-02', ['Copas']),
+        gasto('Súper', 40, '2026-11-02', ['Comida'])
+      ]);
+
+      const summary = await service.getSummary(groupId, userId);
+      const [fondo] = summary.saldosAsignados.lineas;
+
+      expect(fondo).toMatchObject({ importe: 220, recibido: 220, previsto: 0, gastado: 220, restante: 0 });
+      expect(fondo.gastos.map(g => [g.descripcion, g.importe, g.cubierto, g.pagadoConSaldo])).toEqual([
+        ['Discoteca', 150, 150, true],
+        ['Ron del súper', 25, 0, false],
+        ['Copas', 100, 70, true]
+      ]);
+      expect(fondo.gastos[1]._id).toBe(ron._id.toString());
+      expect(summary.saldosAsignados.cubierto).toBe(220);
+      expect(summary.gastosVariables).toBe(315);
+      expect(summary.gastado).toBe(95);
+      expect(summary.ingresos.total).toBe(2050);
+      expect(summary.disponible).toBe(round(2050 - 760 - 95));
+      // El límite solo mira la cuenta: el ron (25) y lo que no cubrió Cobee de las copas (30)
+      expect(summary.limitesCategoria).toEqual([{ categoria: 'Fiesta', limite: 180, gastado: 55, restante: 125, porcentaje: 31 }]);
+    });
+
+    it('does not carry what is left of it to the next cycle', async () => {
+      // Ciclo anterior: Cobee cobrado y sin gastar; no cambia lo que sobró de la cuenta
+      (Income.find as vi.Mock).mockImplementation(async (q: any) => q.fecha.$gte.getTime() === d('2026-09-28').getTime()
+        ? [{ _id: oid(), grupo_id: groupId, descripcion: 'Cobee', monto: 220, fecha: d('2026-09-29'), recurrente_id: cobeeId }]
+        : incomes);
+      (Expense.find as vi.Mock).mockImplementation(async (q: any) => q.fecha.$gte.getTime() === d('2026-09-28').getTime()
+        ? [gasto('Cena', 50, '2026-10-01', ['Comida'])]
+        : personalExpenses);
+      (Expense.exists as vi.Mock).mockResolvedValue(true);
+      (Income.exists as vi.Mock).mockResolvedValue(true);
+      (BudgetCarryover.findOne as vi.Mock).mockResolvedValue(null);
+
+      const summary = await service.getSummary(groupId, userId);
+
+      // Nómina prevista - facturas - ahorro - cena; los 220 de Cobee sin gastar no se arrastran
+      expect(summary.arrastre?.saldo).toBe(round(2000 - 760 - 200 - 50));
+    });
+
+    it('counts only what was really received in the history', async () => {
+      (Income.find as vi.Mock).mockResolvedValue([
+        ...incomes,
+        { _id: oid(), grupo_id: groupId, descripcion: 'Cobee', monto: 220, fecha: d('2026-10-29'), recurrente_id: cobeeId }
+      ]);
+      (Expense.find as vi.Mock).mockResolvedValue([gasto('Discoteca', 250, '2026-10-30', ['Fiesta'])]);
+
+      const history = await service.getHistory(groupId, userId, 1);
+
+      expect(history.ciclos[0]).toMatchObject({ ingresos: 2050, gastosVariables: 250, pagadoConSaldos: 220, gastado: 30, sobrante: 2020 });
+    });
+
+    it('only lets incomes be assigned to a category, and an empty one clears it', async () => {
+      (RecurringItem.create as vi.Mock).mockImplementation(async (data: any) => data);
+      await service.createRecurringItem(groupId, userId, { tipo: 'ingreso', nombre: 'Cobee', importe: 220, fechaInicio: '2026-11-28', categoriaDestino: ' Fiesta ' });
+      expect((RecurringItem.create as vi.Mock).mock.calls[0][0].categoriaDestino).toBe('Fiesta');
+
+      await expect(service.createRecurringItem(groupId, userId, { tipo: 'factura', nombre: 'Luz', importe: 60, fechaInicio: '2026-11-28', categoriaDestino: 'Hogar' }))
+        .rejects.toMatchObject({ statusCode: 400 });
+
+      const doc: any = { ...cobee, grupo_id: groupId, set: vi.fn((k: any, v?: any) => { if (typeof k === 'string') doc[k] = v; else Object.assign(doc, k); }), save: vi.fn() };
+      (RecurringItem.findById as vi.Mock).mockResolvedValue(doc);
+      await service.updateRecurringItem(cobeeId.toString(), userId, { categoriaDestino: '' });
+      expect(doc.set).toHaveBeenCalledWith('categoriaDestino', undefined);
+      expect(doc.categoriaDestino).toBeUndefined();
+    });
   });
 
   describe('carry-over of the previous cycle', () => {

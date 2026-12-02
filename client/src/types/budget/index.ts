@@ -61,6 +61,9 @@ export interface IRecurringItem {
   aviso?: string;          // algo que hacer a mano antes de cada fecha (pedir una amortización…)
   avisoDiasAntes?: number; // con cuántos días de antelación se recuerda (por defecto 3)
   pagosEspeciales?: IPagoEspecial[];
+  // Solo ingresos: categoría o alias a la que va este dinero (p. ej. Cobee → Fiesta).
+  // No suma al disponible general: paga primero los gastos de esa categoría
+  categoriaDestino?: string;
 }
 
 /** Algo que hacer a mano en el banco: lo de una partida con aviso, o mover dinero de la hucha. */
@@ -102,6 +105,31 @@ export interface IReserveLine {
   proximoPago: { fecha: string; importe: number; cubierto: number } | null;
 }
 
+// Gasto de la categoría de un saldo asignado y cuánto pagó ese saldo
+export interface IAssignedFundExpense {
+  _id: string;
+  grupo_id: string;
+  descripcion: string;
+  fecha: string;
+  importe: number;  // tu parte
+  cubierto: number; // lo que pagó el saldo
+  pagadoConSaldo: boolean; // false: se marcó como pagado con la cuenta
+}
+
+// Ingreso asignado a una categoría: saldo propio que no pasa al ciclo siguiente
+export interface IAssignedFund {
+  recurrente_id: string;
+  nombre: string;
+  categoria: string;
+  importe: number;
+  recibido: number;
+  previsto: number;
+  gastado: number;
+  restante: number;
+  lineas: IBudgetLine<'recibido' | 'previsto'>[];
+  gastos: IAssignedFundExpense[];
+}
+
 export interface IBudgetSummary {
   ciclo: {
     inicio: string;
@@ -112,7 +140,9 @@ export interface IBudgetSummary {
     diasRestantes: number;
   };
   configuracion: IBudgetConfig;
+  // Sin los ingresos asignados a una categoría, que van en saldosAsignados
   ingresos: { recibidos: number; previstos: number; total: number; lineas: IBudgetLine<'recibido' | 'previsto'>[] };
+  saldosAsignados?: { cubierto: number; lineas: IAssignedFund[] };
   // Importes netos: sin lo que se paga con las huchas
   facturas: { pagadas: number; pendientes: number; total: number; deHucha: number; lineas: IBudgetLine<'pagada' | 'pendiente'>[] };
   reservas: { total: number; lineas: IReserveLine[] };
@@ -138,6 +168,7 @@ export interface ICycleHistoryEntry {
   facturas: number;
   gastosVariables: number;
   otrosGrupos: number;
+  pagadoConSaldos?: number; // lo que pagaron los ingresos asignados a una categoría
   gastado: number;
   sobrante: number;
 }

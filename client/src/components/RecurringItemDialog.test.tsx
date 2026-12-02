@@ -80,4 +80,25 @@ describe('RecurringItemDialog special payments', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('el importe debe ser mayor que 0');
     expect(onSave).not.toHaveBeenCalled();
   });
+
+  it('assigns an income to a category, and clears it when the field is emptied', async () => {
+    const cobee: IRecurringItem = {
+      _id: 'c1', grupo_id: 'g1', tipo: 'ingreso', nombre: 'Cobee', importe: 220, frecuencia: 'mensual',
+      fechaInicio: '2026-11-28T00:00:00.000Z', categoria: [], activo: true, categoriaDestino: 'Fiesta'
+    };
+    const onSave = vi.fn<(data: RecurringItemInput) => Promise<void>>(async () => {});
+    render(<RecurringItemDialog token="tok" item={cobee} onSave={onSave} onClose={vi.fn()} />);
+
+    const field = screen.getByLabelText(/Solo para la categoría/);
+    expect(field).toHaveValue('Fiesta');
+    fireEvent.change(field, { target: { value: '' } });
+    save();
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    expect(onSave.mock.calls[0][0].categoriaDestino).toBeNull();
+  });
+
+  it('does not offer a category for bills', () => {
+    render(<RecurringItemDialog token="tok" item={prestamo} onSave={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.queryByLabelText(/Solo para la categoría/)).not.toBeInTheDocument();
+  });
 });

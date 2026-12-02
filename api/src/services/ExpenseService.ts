@@ -450,6 +450,10 @@ export class ExpenseService {
     if (data.asume_gasto !== undefined) {
       expense.asume_gasto = data.asume_gasto;
     }
+    // null (o true) lo devuelve a lo normal: se paga con el saldo asignado de su categoría
+    const pagadoConSaldo = (data as { pagadoConSaldo?: unknown }).pagadoConSaldo;
+    if (pagadoConSaldo === false) expense.pagadoConSaldo = false;
+    else if (pagadoConSaldo === true || pagadoConSaldo === null) expense.set('pagadoConSaldo', undefined);
 
     await expense.save();
     return expense;

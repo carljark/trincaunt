@@ -40,6 +40,7 @@ const RecurringItemDialog: React.FC<RecurringItemDialogProps> = ({ token, item, 
   const hadSpecials = !!item?.pagosEspeciales?.length;
   const [conEspeciales, setConEspeciales] = useState(hadSpecials);
   const [especiales, setEspeciales] = useState(() => toRows(item?.pagosEspeciales));
+  const [destino, setDestino] = useState(item?.categoriaDestino ?? '');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -73,6 +74,7 @@ const RecurringItemDialog: React.FC<RecurringItemDialogProps> = ({ token, item, 
     const parsed = conEspeciales ? parseRows(especiales, tipo === 'factura') : null;
     if (parsed && 'error' in parsed) return setError(parsed.error);
     const pagosEspeciales = parsed ? parsed.data : hadSpecials ? null : undefined;
+    const categoriaDestino = tipo === 'ingreso' ? destino.trim() : '';
 
     void run(() => onSave({
       tipo,
@@ -87,7 +89,8 @@ const RecurringItemDialog: React.FC<RecurringItemDialogProps> = ({ token, item, 
       prorrateoDesde: huchaOn ? desde || (savedDesde ? null : undefined) : undefined,
       aviso: recordatorio || (item?.aviso ? null : undefined),
       avisoDiasAntes: recordatorio ? dias : undefined,
-      pagosEspeciales
+      pagosEspeciales,
+      categoriaDestino: categoriaDestino || (item?.categoriaDestino ? null : undefined)
     }));
   };
 
@@ -195,6 +198,26 @@ const RecurringItemDialog: React.FC<RecurringItemDialogProps> = ({ token, item, 
           </label>
         </div>
         <p className="recurring-item__hint">El día de la primera fecha es el que se repite cada vez.</p>
+
+        {tipo === 'ingreso' && (
+          <>
+            <label className="recurring-item__field">
+              <span className="recurring-item__label">Solo para la categoría (opcional)</span>
+              <input
+                className="recurring-item__input"
+                type="text"
+                value={destino}
+                onChange={e => setDestino(e.target.value)}
+                placeholder="Ej.: Fiesta"
+                maxLength={50}
+              />
+            </label>
+            <p className="recurring-item__hint">
+              Para dinero que solo sirve para una cosa, como una tarjeta de Cobee. No suma a lo que tienes para el día a día:
+              los gastos de esa categoría (y de sus alias) salen primero de aquí. Lo que no gastes no pasa al ciclo siguiente.
+            </p>
+          </>
+        )}
 
         {tipo === 'factura' && (
           <CategoryPicker token={token} value={categoria} onChange={setCategoria} label="Categorías" placeholder="Ej.: Hogar" />

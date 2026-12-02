@@ -68,6 +68,35 @@ export interface CategoryLimitStatus {
   porcentaje: number; // gastado / limite * 100, redondeado
 }
 
+/** Un gasto de la categoría de un saldo asignado y cuánto de él pagó ese saldo. */
+export interface AssignedFundExpense {
+  _id: string;
+  grupo_id: string;
+  descripcion: string;
+  fecha: string;          // YYYY-MM-DD
+  importe: number;        // tu parte
+  cubierto: number;       // lo que pagó este saldo
+  pagadoConSaldo: boolean; // false: se marcó como pagado con la cuenta
+}
+
+/**
+ * Ingreso asignado a una categoría (p. ej. Cobee → Fiesta): no entra en el disponible general;
+ * los gastos de esa categoría salen primero de él y solo lo que sobrepasa, de la cuenta.
+ * Lo que no se gasta no pasa al ciclo siguiente.
+ */
+export interface AssignedFund {
+  recurrente_id: string;
+  nombre: string;
+  categoria: string;
+  importe: number;   // recibido + previsto
+  recibido: number;
+  previsto: number;
+  gastado: number;   // lo que han pagado con él los gastos del ciclo
+  restante: number;
+  lineas: BudgetLine<IncomeEstado>[];
+  gastos: AssignedFundExpense[];
+}
+
 const CARRYOVER_DESTINOS: CarryoverDestino[] = ['siguiente', 'ahorro'];
 
 /** Lo que sobró o faltó en el ciclo anterior y qué se hace con ello en este. */
@@ -89,7 +118,9 @@ export interface BudgetSummary {
     diasRestantes: number;     // incluye hoy en el ciclo actual
   };
   configuracion: IGroupPresupuesto;
+  // Sin los ingresos asignados a una categoría, que van en saldosAsignados
   ingresos: { recibidos: number; previstos: number; total: number; lineas: BudgetLine<IncomeEstado>[] };
+  saldosAsignados: { cubierto: number; lineas: AssignedFund[] };
   // Importes netos: sin la parte que se paga con las huchas (deHucha)
   facturas: { pagadas: number; pendientes: number; total: number; deHucha: number; lineas: BudgetLine<BillEstado>[] };
   reservas: { total: number; lineas: ReserveLine[] };
@@ -98,12 +129,12 @@ export interface BudgetSummary {
   otrosGrupos: { total: number; grupos: { _id: string; nombre: string; total: number }[] } | null;
   arrastre: CarryoverStatus | null;
   presupuestoGastable: number; // ingresos - facturas - reservas - ahorro + arrastre
-  gastado: number;             // gastos variables + otros grupos
+  gastado: number;             // gastos variables + otros grupos - lo pagado con saldos asignados
   disponible: number;          // presupuestoGastable - gastado
   porDia: number | null;
   porSemana: number | null;
   ritmo: { gastoIdeal: number; desviacion: number } | null; // desviacion > 0: vas por encima
-  limitesCategoria: CategoryLimitStatus[];
+  limitesCategoria: CategoryLimitStatus[]; // solo con lo pagado con la cuenta
 }
 
 export interface CycleHistoryEntry {
@@ -111,11 +142,12 @@ export interface CycleHistoryEntry {
   fin: string; // excluido
   offset: number;
   enCurso: boolean;
-  ingresos: number;        // cobrados
+  ingresos: number;        // cobrados, sin los asignados a una categoría
   facturas: number;        // pagadas (tu parte)
   gastosVariables: number;
   otrosGrupos: number;     // 0 si no se cuentan
-  gastado: number;         // facturas + variables + otros grupos
+  pagadoConSaldos: number; // lo que pagaron los ingresos asignados a una categoría
+  gastado: number;         // facturas + variables + otros grupos - pagadoConSaldos
   sobrante: number;        // ingresos - gastado (negativo: te pasaste)
 }
 
@@ -193,7 +225,7 @@ const SCENARIO_FIELDS = ['tipo', 'nombre', 'importe', 'frecuencia', 'fechaInicio
 
 const normalize = (value: string) => value.trim().toLocaleLowerCase('es');
 
-const RECURRING_FIELDS = ['tipo', 'nombre', 'importe', 'frecuencia', 'fechaInicio', 'fechaFin', 'categoria', 'activo', 'prorratear', 'prorrateoDesde', 'aviso', 'avisoDiasAntes', 'pagosEspeciales'] as const;
+const RECURRING_FIELDS = ['tipo', 'nombre', 'importe', 'frecuencia', 'fechaInicio', 'fechaFin', 'categoria', 'activo', 'prorratear', 'prorrateoDesde', 'aviso', 'avisoDiasAntes', 'pagosEspeciales', 'categoriaDestino'] as const;
 const INCOME_FIELDS = ['descripcion', 'monto', 'fecha'] as const;
 
 const ymd = (date: Date) => date.toISOString().slice(0, 10);
@@ -209,6 +241,7 @@ const netOf = (line: BudgetLine<BillEstado>) => round2(line.importe - (line.deHu
 export const canProrate = (item: { tipo?: unknown; frecuencia?: unknown; fechaFin?: unknown }) =>
   item.tipo === 'factura' && ((item.frecuencia ?? 'mensual') !== 'mensual' || !!item.fechaFin);
 
+const CATEGORIA_DESTINO_ERROR = 'Solo un ingreso se puede asignar a una categoría';
 const PRORRATEO_ERROR = 'Solo se pueden prorratear facturas que no sean mensuales o mensuales con fecha de fin';
 
 /** Una factura se prorratea si lo pide, está activa y se puede prorratear. */
@@ -223,6 +256,12 @@ const billMovements = (expenses: IExpense[], userId: string): Movement[] =>
     _id: idOf(e._id), recurrente_id: idOf(e.recurrente_id), nombre: e.descripcion, fecha: e.fecha, importe: userShareOf(e, userId)
   }));
 const inCycle = (date: Date, cycle: Cycle) => date >= cycle.inicio && date < cycle.fin;
+
+/** Ingresos fijos asignados a una categoría, por id. */
+const fundItemsOf = (items: IRecurringItem[]) =>
+  new Map(items.filter(i => i.tipo === 'ingreso' && i.categoriaDestino?.trim()).map(i => [idOf(i._id), i]));
+
+type FundInput = { recurrente_id: string; categoria: string; importe: number };
 
 export class BudgetService {
   constructor(private readonly now: () => Date = () => new Date()) {}
@@ -282,7 +321,8 @@ export class BudgetService {
     const facturas = this.buildLines(items.filter(i => i.tipo === 'factura'), billMovements(expenses, userId), cycle, 'pagada', 'pendiente');
     const reservas = await this.applySinkingFunds(items, facturas, userId, config.diaInicioCiclo, cycle);
 
-    const ingresos = this.buildLines(
+    const fundItems = fundItemsOf(items);
+    const todosIngresos = this.buildLines(
       items.filter(i => i.tipo === 'ingreso'),
       incomes.map(i => ({
         _id: idOf(i._id), recurrente_id: i.recurrente_id ? idOf(i.recurrente_id) : undefined, nombre: i.descripcion, fecha: i.fecha, importe: i.monto
@@ -291,18 +331,49 @@ export class BudgetService {
       'recibido',
       'previsto'
     );
+    const isFundLine = (l: BudgetLine<IncomeEstado>) => !!l.recurrente_id && fundItems.has(l.recurrente_id);
+    const ingresos = todosIngresos.filter(l => !isFundLine(l));
+    const fundSources = [...fundItems.values()]
+      .map(item => ({ item, lineas: todosIngresos.filter(l => l.recurrente_id === idOf(item._id)) }))
+      .filter(f => f.lineas.length > 0);
 
     const variables = expenses.filter(e => !e.recurrente_id);
     const gastosVariables = sum(variables.map(e => userShareOf(e, userId)));
     const otros = config.incluirOtrosGrupos ? await this.otherGroupsShare(groupId, userId, cycle) : null;
     const otrosGrupos = otros && { total: otros.total, grupos: otros.grupos };
-    const limitesCategoria = await this.categoryLimits(config.limitesCategoria, [...variables, ...(otros?.expenses ?? [])], userId);
+    const candidates = [...variables, ...(otros?.expenses ?? [])];
+    const categories = config.limitesCategoria.length || fundSources.length ? await this.expandCategories(candidates) : new Map();
+    const funds = this.applyFunds(
+      fundSources.map(({ item, lineas }) => ({ recurrente_id: idOf(item._id), categoria: item.categoriaDestino!.trim(), importe: sum(lineas.map(l => l.importe)) })),
+      candidates,
+      categories,
+      userId
+    );
+    const saldosAsignados = {
+      cubierto: funds.cubierto,
+      lineas: fundSources.map(({ item, lineas }, i): AssignedFund => {
+        const { importe, gastado, gastos } = funds.saldos[i];
+        return {
+          recurrente_id: idOf(item._id),
+          nombre: item.nombre,
+          categoria: item.categoriaDestino!.trim(),
+          importe,
+          recibido: sum(lineas.filter(l => l.estado === 'recibido').map(l => l.importe)),
+          previsto: sum(lineas.filter(l => l.estado === 'previsto').map(l => l.importe)),
+          gastado,
+          restante: round2(importe - gastado),
+          lineas,
+          gastos
+        };
+      })
+    };
+    const limitesCategoria = this.categoryLimits(config.limitesCategoria, candidates, categories, funds.covered, userId);
 
     const ingresosTotal = sum(ingresos.map(l => l.importe));
     const facturasTotal = sum(facturas.map(netOf));
     const reservasTotal = sum(reservas.map(r => r.cuota));
     const presupuestoGastable = round2(ingresosTotal - facturasTotal - reservasTotal - config.ahorroObjetivo + (arrastre?.importe ?? 0));
-    const gastado = round2(gastosVariables + (otrosGrupos?.total ?? 0));
+    const gastado = round2(gastosVariables + (otrosGrupos?.total ?? 0) - funds.cubierto);
     const disponible = round2(presupuestoGastable - gastado);
 
     const diasTotales = daysBetween(cycle.inicio, cycle.fin);
@@ -323,6 +394,7 @@ export class BudgetService {
         total: ingresosTotal,
         lineas: ingresos
       },
+      saldosAsignados,
       facturas: {
         pagadas: sum(facturas.filter(l => l.estado === 'pagada').map(netOf)),
         pendientes: sum(facturas.filter(l => l.estado === 'pendiente').map(netOf)),
@@ -439,21 +511,34 @@ export class BudgetService {
     const otherGroups = config.incluirOtrosGrupos
       ? await Group.find({ miembros: userId, _id: { $ne: groupId }, tipo: { $ne: 'personal' } })
       : [];
-    const [expenses, incomes, otherExpenses] = await Promise.all([
+    const [expenses, incomes, otherExpenses, incomeItems] = await Promise.all([
       Expense.find({ grupo_id: groupId, fecha: range }),
       Income.find({ grupo_id: groupId, fecha: range }),
-      otherGroups.length ? Expense.find({ grupo_id: { $in: otherGroups.map(g => g._id) }, fecha: range }) : Promise.resolve([] as IExpense[])
+      otherGroups.length ? Expense.find({ grupo_id: { $in: otherGroups.map(g => g._id) }, fecha: range }) : Promise.resolve([] as IExpense[]),
+      RecurringItem.find({ grupo_id: groupId, tipo: 'ingreso' })
     ]);
+    const fundItems = fundItemsOf(incomeItems ?? []);
+    const fundOf = (income: IIncome) => (income.recurrente_id ? fundItems.get(idOf(income.recurrente_id)) : undefined);
+    const variablesAll = [...expenses.filter(e => !e.recurrente_id), ...otherExpenses];
+    const categories = fundItems.size && incomes.some(fundOf) ? await this.expandCategories(variablesAll) : new Map();
 
     const entries = cycles.map((cycle, i): CycleHistoryEntry & { vacio: boolean } => {
       const mine = expenses.filter(e => inCycle(e.fecha, cycle));
       const others = otherExpenses.filter(e => inCycle(e.fecha, cycle));
       const cobrado = incomes.filter(e => inCycle(e.fecha, cycle));
       const facturas = sum(mine.filter(e => e.recurrente_id).map(e => userShareOf(e, userId)));
-      const gastosVariables = sum(mine.filter(e => !e.recurrente_id).map(e => userShareOf(e, userId)));
+      const variables = mine.filter(e => !e.recurrente_id);
+      const gastosVariables = sum(variables.map(e => userShareOf(e, userId)));
       const otrosGrupos = sum(others.map(e => userShareOf(e, userId)));
-      const ingresos = sum(cobrado.map(e => e.monto));
-      const gastado = round2(facturas + gastosVariables + otrosGrupos);
+      const ingresos = sum(cobrado.filter(e => !fundOf(e)).map(e => e.monto));
+      // Solo lo cobrado de verdad en cada saldo asignado paga gastos
+      const funds = [...fundItems.values()].map(item => ({
+        recurrente_id: idOf(item._id),
+        categoria: item.categoriaDestino!.trim(),
+        importe: sum(cobrado.filter(e => fundOf(e) === item).map(e => e.monto))
+      })).filter(f => f.importe > 0);
+      const { cubierto: pagadoConSaldos } = this.applyFunds(funds, [...variables, ...others], categories, userId);
+      const gastado = round2(facturas + gastosVariables + otrosGrupos - pagadoConSaldos);
       return {
         inicio: ymd(cycle.inicio),
         fin: ymd(cycle.fin),
@@ -463,6 +548,7 @@ export class BudgetService {
         facturas,
         gastosVariables,
         otrosGrupos,
+        pagadoConSaldos,
         gastado,
         sobrante: round2(ingresos - gastado),
         vacio: mine.length === 0 && cobrado.length === 0 && others.length === 0
@@ -615,29 +701,87 @@ export class BudgetService {
   }
 
   /**
-   * Lo gastado del ciclo en cada categoría con límite: tus gastos variables (no las
-   * facturas) y, si está activado, tu parte de los de otros grupos. Un gasto cuenta en
-   * una categoría si la lleva o si lleva un alias suyo (del mismo grupo o global).
+   * Las categorías de cada gasto, ya normalizadas: las suyas y, por cada alias suyo (del
+   * mismo grupo o global), las principales de ese alias.
    */
-  private async categoryLimits(limits: ILimiteCategoria[], expenses: IExpense[], userId: string): Promise<CategoryLimitStatus[]> {
-    if (!limits.length) return [];
-
+  private async expandCategories(expenses: IExpense[]): Promise<Map<IExpense, Set<string>>> {
     const groupIds = [...new Set(expenses.map(e => idOf(e.grupo_id)))];
     const aliases = groupIds.length
       ? await CategoryAlias.find({ $or: [{ grupo_id: { $in: groupIds } }, { grupo_id: null }] }).lean()
       : [];
-
-    const spent = new Map<string, number>(limits.map(l => [normalize(l.categoria), 0]));
-    for (const expense of expenses) {
-      const share = userShareOf(expense, userId);
-      if (!share) continue;
+    return new Map(expenses.map(expense => {
       const own = new Set((expense.categoria ?? []).map(normalize));
       const cats = new Set(own);
       for (const alias of aliases) {
         if (alias.grupo_id && idOf(alias.grupo_id) !== idOf(expense.grupo_id)) continue;
         if (own.has(normalize(alias.alias))) alias.mainCategories.forEach(c => cats.add(normalize(c)));
       }
-      for (const key of cats) if (spent.has(key)) spent.set(key, spent.get(key)! + share);
+      return [expense, cats];
+    }));
+  }
+
+  /**
+   * Paga con los saldos asignados los gastos de su categoría, por fecha, hasta donde llegue
+   * cada saldo; lo que sobrepasa sale de la cuenta. Un gasto marcado con pagadoConSaldo false
+   * no toca ningún saldo. Si un gasto cae en varios saldos, va del primero al siguiente.
+   */
+  private applyFunds(funds: FundInput[], expenses: IExpense[], categories: Map<IExpense, Set<string>>, userId: string) {
+    const covered = new Map<IExpense, number>();
+    const saldos = funds.map(f => ({ importe: f.importe, gastado: 0, gastos: [] as AssignedFundExpense[] }));
+    if (!funds.length) return { covered, saldos, cubierto: 0 };
+
+    const sorted = [...expenses].sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime());
+    for (const expense of sorted) {
+      const share = round2(userShareOf(expense, userId));
+      if (!share) continue;
+      const cats = categories.get(expense) ?? new Set<string>();
+      const conSaldo = expense.pagadoConSaldo !== false;
+      let left = share;
+      let listed = false;
+      funds.forEach((fund, i) => {
+        if (!cats.has(normalize(fund.categoria))) return;
+        const saldo = saldos[i];
+        const take = conSaldo ? round2(Math.min(left, Math.max(0, saldo.importe - saldo.gastado))) : 0;
+        // Cada gasto sale en el primer saldo de su categoría y en los demás que lo paguen
+        if (listed && !take) return;
+        listed = true;
+        saldo.gastado = round2(saldo.gastado + take);
+        left = round2(left - take);
+        saldo.gastos.push({
+          _id: idOf(expense._id),
+          grupo_id: idOf(expense.grupo_id),
+          descripcion: expense.descripcion,
+          fecha: ymd(new Date(expense.fecha)),
+          importe: share,
+          cubierto: take,
+          pagadoConSaldo: conSaldo
+        });
+      });
+      if (left < share) covered.set(expense, round2(share - left));
+    }
+    return { covered, saldos, cubierto: sum([...covered.values()]) };
+  }
+
+  /**
+   * Lo gastado del ciclo en cada categoría con límite: tus gastos variables (no las
+   * facturas) y, si está activado, tu parte de los de otros grupos. Un gasto cuenta en
+   * una categoría si la lleva o si lleva un alias suyo (del mismo grupo o global). Lo que
+   * pagó un saldo asignado no cuenta: el límite es para el dinero de la cuenta.
+   */
+  private categoryLimits(
+    limits: ILimiteCategoria[],
+    expenses: IExpense[],
+    categories: Map<IExpense, Set<string>>,
+    covered: Map<IExpense, number>,
+    userId: string
+  ): CategoryLimitStatus[] {
+    if (!limits.length) return [];
+
+    const spent = new Map<string, number>(limits.map(l => [normalize(l.categoria), 0]));
+    for (const expense of expenses) {
+      const share = userShareOf(expense, userId) - (covered.get(expense) ?? 0);
+      if (share <= 0) continue;
+      for (const key of categories.get(expense) ?? []) if (spent.has(key)) spent.set(key, spent.get(key)! + share);
     }
 
     return limits.map(({ categoria, limite }) => {
@@ -830,6 +974,13 @@ export class BudgetService {
       clean.avisoDiasAntes = dias;
     }
     if (clean.pagosEspeciales !== undefined) clean.pagosEspeciales = this.validateSpecials(clean.pagosEspeciales);
+    if (clean.categoriaDestino !== undefined) {
+      if (clean.categoriaDestino !== null && typeof clean.categoriaDestino !== 'string') {
+        throw new AppError('categoriaDestino debe ser el nombre de una categoría', 400);
+      }
+      clean.categoriaDestino = ((clean.categoriaDestino as string | null) ?? '').trim(); // vacío o null lo quita
+      if ((clean.categoriaDestino as string).length > 50) throw new AppError('La categoría no puede pasar de 50 caracteres', 400);
+    }
     return clean;
   }
 
@@ -900,6 +1051,8 @@ export class BudgetService {
     await this.getBudgetGroup(groupId, userId);
     const { prorrateoDesde, ...clean } = this.validateRecurring(data, false);
     if (clean.aviso === '') delete clean.aviso;
+    if (clean.categoriaDestino === '') delete clean.categoriaDestino;
+    if (clean.categoriaDestino && clean.tipo !== 'ingreso') throw new AppError(CATEGORIA_DESTINO_ERROR, 400);
     const desde = this.prorrateoStart(clean, false, prorrateoDesde as Date | null | undefined);
     return RecurringItem.create({ ...clean, ...(desde && { prorrateoDesde: desde }), grupo_id: groupId });
   }
@@ -915,10 +1068,15 @@ export class BudgetService {
       item.set('aviso', undefined);
       delete clean.aviso;
     }
+    if (clean.categoriaDestino === '') {
+      item.set('categoriaDestino', undefined);
+      delete clean.categoriaDestino;
+    }
     const wasProrated = !!item.prorratear;
     const { prorrateoDesde, ...rest } = clean;
     item.set(rest);
     item.set('prorrateoDesde', this.prorrateoStart(item, wasProrated, prorrateoDesde as Date | null | undefined));
+    if (item.categoriaDestino && item.tipo !== 'ingreso') throw new AppError(CATEGORIA_DESTINO_ERROR, 400);
     await item.save();
     return item;
   }

@@ -592,6 +592,25 @@
     background: rgba($color-primary, 0.08);
   }
 
+  // Casilla «pagado con el saldo asignado» de cada gasto de su categoría
+  &__fund-check {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: map.get($spacing-scale, 1);
+    min-height: 2.25rem;
+    font-size: map.get($font-sizes, sm);
+    color: $color-gray-700;
+    cursor: pointer;
+  }
+
+  &__fund-checkbox {
+    width: 1.25rem;
+    height: 1.25rem;
+    margin: 0;
+    accent-color: $color-primary;
+  }
+
   // La fila entera de una partida fija abre su edición
   &__item-button {
     display: flex;
