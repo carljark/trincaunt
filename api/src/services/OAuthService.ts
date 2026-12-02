@@ -119,7 +119,10 @@ export class OAuthService {
       grant_types_supported: ['authorization_code'],
       code_challenge_methods_supported: ['S256'],
       revocation_endpoint: `${issuer}/oauth/revoke`,
-      token_endpoint_auth_methods_supported: ['none', 'client_secret_basic', 'client_secret_post'],
+      // Solo 'none': es lo único que admite el registro dinámico, y un cliente que vea aquí los
+      // métodos con secreto (claude.ai) intenta registrarse como confidencial y falla. Los
+      // clientes confidenciales (cgsshoppings) se dan de alta a mano y el token sigue aceptándolos.
+      token_endpoint_auth_methods_supported: ['none'],
       scopes_supported: ['trincaunt', ...Object.keys(SCOPES)]
     };
   }

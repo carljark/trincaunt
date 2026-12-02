@@ -43,7 +43,9 @@ describe('OAuthService', () => {
       authorization_endpoint: 'https://t.example/api/oauth/authorize',
       token_endpoint: 'https://t.example/oauth/token',
       registration_endpoint: 'https://t.example/oauth/register',
-      code_challenge_methods_supported: ['S256']
+      code_challenge_methods_supported: ['S256'],
+      // Solo lo que admite el registro dinámico: si no, claude.ai se registra con secreto y falla
+      token_endpoint_auth_methods_supported: ['none']
     });
     expect(service.resourceMetadata('https://t.example')).toMatchObject({
       resource: 'https://t.example/mcp', authorization_servers: ['https://t.example']
