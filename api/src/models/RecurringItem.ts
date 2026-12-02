@@ -34,6 +34,10 @@ export interface IRecurringItem extends Document {
   aviso?: string;           // Algo que hacer a mano antes de cada fecha (pedir una amortización, cambiar una cuota)
   avisoDiasAntes?: number;  // Cuántos días antes empieza a recordarse (por defecto 3)
   pagosEspeciales?: IPagoEspecial[];
+  // Solo ingresos: dinero que solo sirve para una categoría o alias (p. ej. la tarjeta de
+  // Cobee para «Fiesta»). No entra en el disponible general: forma un saldo propio del que
+  // salen primero los gastos de esa categoría. Lo que sobra al acabar el ciclo se pierde.
+  categoriaDestino?: string;
 }
 
 const PagoEspecialSchema = new Schema({
@@ -59,7 +63,8 @@ const RecurringItemSchema: Schema = new Schema({
   prorrateoDesde: { type: Date, required: false },
   aviso: { type: String, trim: true, maxlength: 200 },
   avisoDiasAntes: { type: Number, min: 0, max: 31 },
-  pagosEspeciales: { type: [PagoEspecialSchema], default: undefined }
+  pagosEspeciales: { type: [PagoEspecialSchema], default: undefined },
+  categoriaDestino: { type: String, trim: true, maxlength: 50 }
 });
 
 export default mongoose.model<IRecurringItem>('RecurringItem', RecurringItemSchema);

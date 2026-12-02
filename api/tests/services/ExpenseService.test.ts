@@ -195,6 +195,34 @@ describe('ExpenseService Filtering', () => {
     });
   });
 
+  describe('updateExpense: pagadoConSaldo', () => {
+    const doc = () => {
+      const expense: any = { set: vi.fn((k: string, v: unknown) => { expense[k] = v; }), save: vi.fn() };
+      ExpenseMock.findById.mockResolvedValue(expense);
+      return expense;
+    };
+
+    it('marks an expense as paid from the account, not from its assigned income', async () => {
+      const expense = doc();
+      await expenseService.updateExpense('e1', { pagadoConSaldo: false } as any);
+      expect(expense.pagadoConSaldo).toBe(false);
+      expect(expense.save).toHaveBeenCalled();
+    });
+
+    it('goes back to normal with true or null, and is left alone when not sent', async () => {
+      for (const value of [true, null]) {
+        const expense = doc();
+        expense.pagadoConSaldo = false;
+        await expenseService.updateExpense('e1', { pagadoConSaldo: value } as any);
+        expect(expense.set).toHaveBeenCalledWith('pagadoConSaldo', undefined);
+      }
+      const expense = doc();
+      expense.pagadoConSaldo = false;
+      await expenseService.updateExpense('e1', { descripcion: 'Ron' } as any);
+      expect(expense.pagadoConSaldo).toBe(false);
+    });
+  });
+
   describe('bulkUpdate', () => {
     it('should update multiple expenses with allowed fields', async () => {
       const expenseIds = ['exp-1', 'exp-2'];

@@ -14,6 +14,9 @@ export interface IExpense extends Document {
   // Gasto creado por otra aplicación: cuál y con qué id suyo (p. ej. una compra de cgsshoppings).
   // Es único por grupo, así repetir la petición no lo duplica.
   origen?: { app: string; ref: string };
+  // false: no se pagó con el saldo asignado de su categoría (p. ej. el alcohol del súper no se
+  // paga con la tarjeta de Cobee) y sale entero de la cuenta. Sin valor, se paga con él.
+  pagadoConSaldo?: boolean;
 }
 
 const ExpenseSchema: Schema = new Schema({
@@ -30,7 +33,8 @@ const ExpenseSchema: Schema = new Schema({
   origen: {
     type: new Schema({ app: { type: String, required: true }, ref: { type: String, required: true } }, { _id: false }),
     required: false
-  }
+  },
+  pagadoConSaldo: { type: Boolean, required: false }
 });
 
 ExpenseSchema.index({ grupo_id: 1, fecha: 1 });

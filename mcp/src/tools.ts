@@ -48,6 +48,10 @@ const id = z.string().regex(/^[a-f0-9]{24}$/i, 'Identificador de 24 caracteres h
 const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha AAAA-MM-DD');
 const amount = z.number().positive().describe('Importe en euros, mayor que 0');
 const categories = z.array(z.string().min(1)).describe('Categorías, p. ej. ["Comida", "Restaurantes"]');
+const categoriaDestino = z.string().max(50).describe(
+  'Solo ingresos: categoría o alias a la que va este dinero (p. ej. Cobee → "Fiesta"). No suma al disponible general: ' +
+    'forma un saldo propio del que salen primero los gastos de esa categoría. Lo que sobra no pasa al ciclo siguiente. Vacío o null lo quita.'
+);
 
 // Tramos en que una partida se paga distinto (la lista entera sustituye a la anterior)
 const specials = z.array(z.object({
@@ -271,7 +275,10 @@ export const tools: ToolDef[] = [
       categoria: categories.optional(),
       lugar: z.string().optional(),
       pagado_por: z.array(id).min(1).optional(),
-      participantes: z.array(id).min(1).optional()
+      participantes: z.array(id).min(1).optional(),
+      pagadoConSaldo: z.boolean().nullable().optional().describe(
+        'false: no se pagó con el ingreso asignado a su categoría (p. ej. Cobee para Fiesta) y sale entero de la cuenta; true o null lo devuelve a lo normal'
+      )
     },
     kind: 'write',
     run: async (api, { expenseId, lugar, ...rest }) => {
@@ -363,7 +370,9 @@ export const tools: ToolDef[] = [
       'gastado, lo disponible, cuánto puedes gastar al día y a la semana, el ritmo, los límites por categoría y las huchas ' +
       '(reservas de facturas prorrateadas; deHucha en una factura es la parte que se paga con lo apartado). arrastre es ' +
       'lo que sobró (saldo > 0) o faltó (< 0) en el ciclo anterior: importe es lo que suma o resta a este; con destino ' +
-      'null falta decidir (lo que faltó ya se descuenta) y se decide con set_budget_carryover.',
+      'null falta decidir (lo que faltó ya se descuenta) y se decide con set_budget_carryover. saldosAsignados son los ' +
+      'ingresos asignados a una categoría (categoriaDestino), fuera de ingresos: cuánto hay, cuánto han pagado los gastos ' +
+      'de esa categoría y qué queda; gastado y los límites ya descuentan lo que pagaron.',
     input: {
       groupId: id,
       offset: z.number().int().min(-120).max(120).default(0).describe('0 = ciclo actual, -1 = el anterior, 1 = el siguiente')
@@ -504,7 +513,8 @@ export const tools: ToolDef[] = [
       prorrateoDesde: ymd.optional().describe('Con prorratear: desde cuándo empieza a apartar (hoy o después; por defecto hoy)'),
       aviso: z.string().max(200).optional().describe('Algo que hacer a mano antes de cada fecha (p. ej. pedir al banco la amortización anticipada); se recuerda en la app y por push'),
       avisoDiasAntes: z.number().int().min(0).max(31).optional().describe('Con cuántos días de antelación se recuerda el aviso (por defecto 3)'),
-      pagosEspeciales: specials.optional().describe('Tramos de fechas con otra cuota, con un pago extra (y su aviso) o sin pago, dentro de la misma partida')
+      pagosEspeciales: specials.optional().describe('Tramos de fechas con otra cuota, con un pago extra (y su aviso) o sin pago, dentro de la misma partida'),
+      categoriaDestino: categoriaDestino.optional()
     },
     kind: 'write',
     run: (api, { groupId, ...data }) => api.post(`/groups/${groupId}/recurring-items`, defined(data))
@@ -527,7 +537,8 @@ export const tools: ToolDef[] = [
       prorrateoDesde: ymd.nullable().optional().describe('Con hucha: desde cuándo empieza a apartar (no pasada); null la vuelve a hoy'),
       aviso: z.string().max(200).nullable().optional().describe('Algo que hacer a mano antes de cada fecha; null o vacío lo quita'),
       avisoDiasAntes: z.number().int().min(0).max(31).optional().describe('Con cuántos días de antelación se recuerda el aviso'),
-      pagosEspeciales: specials.nullable().optional().describe('Sustituye la lista entera de pagos especiales; null o [] los quita')
+      pagosEspeciales: specials.nullable().optional().describe('Sustituye la lista entera de pagos especiales; null o [] los quita'),
+      categoriaDestino: categoriaDestino.nullable().optional()
     },
     kind: 'write',
     run: (api, { itemId, ...data }) => api.put(`/recurring-items/${itemId}`, defined(data))
