@@ -263,35 +263,43 @@ describe('BudgetService', () => {
       });
     });
 
-    it('keeps the assigned income out of the general budget', async () => {
+    it('keeps the assigned income out of the general budget, and pays nothing before it arrives', async () => {
+      (Expense.find as vi.Mock).mockResolvedValue([...personalExpenses, gasto('Copas', 30, '2026-11-02', ['Copas'], { pagadoConSaldo: true })]);
+
       const summary = await service.getSummary(groupId, userId);
 
       expect(summary.ingresos).toMatchObject({ recibidos: 2050, previstos: 0, total: 2050 });
       expect(summary.ingresos.lineas.map(l => l.nombre)).toEqual(['Nómina']);
+      // Cobee previsto: se ve, pero no paga nada (las copas salen de la cuenta)
       expect(summary.saldosAsignados.lineas).toEqual([expect.objectContaining({
         recurrente_id: cobeeId.toString(), nombre: 'Cobee', categoria: 'Fiesta',
-        importe: 220, recibido: 0, previsto: 220, gastado: 0, restante: 220, gastos: []
+        importe: 220, recibido: 0, previsto: 220, gastado: 0, restante: 0
       })]);
+      expect(summary.saldosAsignados.lineas[0].gastos.map(g => [g.descripcion, g.cubierto, g.pagadoConSaldo])).toEqual([['Copas', 0, true]]);
       expect(summary.saldosAsignados.lineas[0].lineas).toEqual([
         { recurrente_id: cobeeId.toString(), nombre: 'Cobee', fecha: '2026-10-28', importe: 220, estado: 'previsto' }
       ]);
-      // 2050 - 760 de facturas - 200 de ahorro - 150 gastado
-      expect(summary.disponible).toBe(940);
+      expect(summary.saldosAsignados.cubierto).toBe(0);
+      // 2050 - 760 de facturas - 200 de ahorro - 180 gastado
+      expect(summary.disponible).toBe(910);
     });
 
-    it('pays the expenses of its category (and aliases) first, and only the rest from the account', async () => {
+    it('pays only the expenses marked as paid with it, from the day it arrived, and the rest from the account', async () => {
       (Group.findById as vi.Mock).mockResolvedValue(personalGroup({
         diaInicioCiclo: 28, ahorroObjetivo: 0, incluirOtrosGrupos: false, limitesCategoria: [{ categoria: 'Fiesta', limite: 180 }]
       }));
       (Income.find as vi.Mock).mockResolvedValue([
         ...incomes,
-        { _id: oid(), grupo_id: groupId, descripcion: 'Cobee', monto: 220, fecha: d('2026-10-29'), recurrente_id: cobeeId }
+        { _id: oid(), grupo_id: groupId, descripcion: 'Cobee', monto: 220, fecha: d('2026-10-30'), recurrente_id: cobeeId }
       ]);
-      const ron = gasto('Ron del súper', 25, '2026-11-01', ['Fiesta'], { pagadoConSaldo: false });
+      const ron = gasto('Ron del súper', 25, '2026-11-01', ['Fiesta']);
       (Expense.find as vi.Mock).mockResolvedValue([
-        gasto('Discoteca', 150, '2026-10-30', ['fiesta']),
+        // Antes de que llegara Cobee: sale de la cuenta aunque esté marcado
+        gasto('Cervezas', 12, '2026-10-29', ['Copas'], { pagadoConSaldo: true }),
+        // El mismo día que llega, con hora: ya puede pagarse con él
+        { ...gasto('Discoteca', 150, '2026-10-30', ['fiesta'], { pagadoConSaldo: true }), fecha: new Date('2026-10-30T23:30:00Z') },
         ron,
-        gasto('Copas', 100, '2026-11-02', ['Copas']),
+        gasto('Copas', 100, '2026-11-02', ['Copas'], { pagadoConSaldo: true }),
         gasto('Súper', 40, '2026-11-02', ['Comida'])
       ]);
 
@@ -300,18 +308,19 @@ describe('BudgetService', () => {
 
       expect(fondo).toMatchObject({ importe: 220, recibido: 220, previsto: 0, gastado: 220, restante: 0 });
       expect(fondo.gastos.map(g => [g.descripcion, g.importe, g.cubierto, g.pagadoConSaldo])).toEqual([
+        ['Cervezas', 12, 0, true],
         ['Discoteca', 150, 150, true],
         ['Ron del súper', 25, 0, false],
         ['Copas', 100, 70, true]
       ]);
-      expect(fondo.gastos[1]._id).toBe(ron._id.toString());
+      expect(fondo.gastos[2]._id).toBe(ron._id.toString());
       expect(summary.saldosAsignados.cubierto).toBe(220);
-      expect(summary.gastosVariables).toBe(315);
-      expect(summary.gastado).toBe(95);
+      expect(summary.gastosVariables).toBe(327);
+      expect(summary.gastado).toBe(107);
       expect(summary.ingresos.total).toBe(2050);
-      expect(summary.disponible).toBe(round(2050 - 760 - 95));
-      // El límite solo mira la cuenta: el ron (25) y lo que no cubrió Cobee de las copas (30)
-      expect(summary.limitesCategoria).toEqual([{ categoria: 'Fiesta', limite: 180, gastado: 55, restante: 125, porcentaje: 31 }]);
+      expect(summary.disponible).toBe(round(2050 - 760 - 107));
+      // El límite solo mira la cuenta: cervezas (12), ron (25) y lo que no cubrió Cobee de las copas (30)
+      expect(summary.limitesCategoria).toEqual([{ categoria: 'Fiesta', limite: 180, gastado: 67, restante: 113, porcentaje: 37 }]);
     });
 
     it('does not carry what is left of it to the next cycle', async () => {
@@ -337,11 +346,14 @@ describe('BudgetService', () => {
         ...incomes,
         { _id: oid(), grupo_id: groupId, descripcion: 'Cobee', monto: 220, fecha: d('2026-10-29'), recurrente_id: cobeeId }
       ]);
-      (Expense.find as vi.Mock).mockResolvedValue([gasto('Discoteca', 250, '2026-10-30', ['Fiesta'])]);
+      (Expense.find as vi.Mock).mockResolvedValue([
+        gasto('Discoteca', 250, '2026-10-30', ['Fiesta'], { pagadoConSaldo: true }),
+        gasto('Cervezas', 20, '2026-10-30', ['Fiesta'])
+      ]);
 
       const history = await service.getHistory(groupId, userId, 1);
 
-      expect(history.ciclos[0]).toMatchObject({ ingresos: 2050, gastosVariables: 250, pagadoConSaldos: 220, gastado: 30, sobrante: 2020 });
+      expect(history.ciclos[0]).toMatchObject({ ingresos: 2050, gastosVariables: 270, pagadoConSaldos: 220, gastado: 50, sobrante: 2000 });
     });
 
     it('only lets incomes be assigned to a category, and an empty one clears it', async () => {

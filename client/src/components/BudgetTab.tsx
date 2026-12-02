@@ -176,10 +176,10 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
     setChangeKey(k => k + 1);
   };
 
-  // Marca un gasto como pagado con la cuenta (no con el saldo asignado) o lo devuelve a lo normal
+  // Marca un gasto como pagado con el saldo asignado o lo devuelve a la cuenta (lo normal)
   const togglePaidWithFund = async (expenseId: string, conSaldo: boolean) => {
     try {
-      await budgetApi.setPaidWithFund(token, expenseId, conSaldo ? null : false);
+      await budgetApi.setPaidWithFund(token, expenseId, conSaldo ? true : null);
       await load();
       setChangeKey(k => k + 1);
       onExpensesChanged?.();
@@ -547,8 +547,9 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
             children: (
               <ul className="budget__limits">
                 {saldos.map(f => {
-                  const porcentaje = f.importe > 0 ? Math.round(f.gastado / f.importe * 100) : 100;
-                  const level = f.restante <= 0 ? 'warning' : 'ok';
+                  const porcentaje = f.recibido > 0 ? Math.round(f.gastado / f.recibido * 100) : 0;
+                  const level = f.recibido > 0 && f.restante <= 0 ? 'warning' : 'ok';
+                  const porCobrar = f.lineas.find(l => l.estado === 'previsto');
                   return (
                     <li key={f.recurrente_id} className="budget__limit">
                       <div className="budget__limit-header">
@@ -566,7 +567,8 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
                         <span className={`budget__limit-bar budget__limit-bar--${level}`} style={{ width: `${Math.min(100, porcentaje)}%` }} />
                       </div>
                       <span className="budget__limit-detail">
-                        {formatEuros(f.importe)}{f.previsto > 0 ? ` (${formatEuros(f.previsto)} por cobrar)` : ''} · gastado {formatEuros(f.gastado)} · queda {formatEuros(f.restante)}
+                        {formatEuros(f.recibido)} · gastado {formatEuros(f.gastado)} · queda {formatEuros(f.restante)}
+                        {porCobrar ? ` · ${formatEuros(f.previsto)} llegan el ${formatShortDate(porCobrar.fecha)}` : ''}
                       </span>
                       <ul className="budget__lines">
                         {f.lineas.map(line => renderLine(line, 'ingreso'))}
@@ -578,9 +580,11 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
                                 {formatShortDate(g.fecha)} · {formatEuros(g.importe)}
                                 {!g.pagadoConSaldo
                                   ? ' · con la cuenta'
-                                  : g.cubierto < g.importe
-                                    ? ` · ${formatEuros(g.cubierto)} de ${f.nombre}, el resto de la cuenta`
-                                    : ''}
+                                  : g.cubierto === 0
+                                    ? ` · sin saldo de ${f.nombre} ese día: de la cuenta`
+                                    : g.cubierto < g.importe
+                                      ? ` · ${formatEuros(g.cubierto)} de ${f.nombre}, el resto de la cuenta`
+                                      : ''}
                               </span>
                             </span>
                             <label className="budget__fund-check">
@@ -598,6 +602,9 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
                       </ul>
                       {f.gastos.length === 0 && (
                         <span className="budget__limit-detail">Aún no hay gastos de {f.categoria} en este ciclo.</span>
+                      )}
+                      {f.gastos.length > 0 && (
+                        <span className="budget__limit-detail">Marca los que pagaste con {f.nombre}; el resto sale de la cuenta.</span>
                       )}
                     </li>
                   );
