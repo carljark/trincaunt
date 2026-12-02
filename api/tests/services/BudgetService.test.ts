@@ -978,4 +978,41 @@ describe('BudgetService', () => {
       expect(userShareOf({ monto: 90, pagado_por: [o], participantes: [u, o], asume_gasto: true } as any, userId)).toBe(0);
     });
   });
+
+  describe('fundsForExpenses', () => {
+    const cobee = { _id: oid(), tipo: 'ingreso', nombre: 'Cobee', importe: 220, activo: true, categoriaDestino: ' Fiesta ' };
+    const aliases = [
+      { alias: 'Copas', mainCategories: ['fiesta'], grupo_id: null },
+      { alias: 'Súper', mainCategories: ['Comida'], grupo_id: null }
+    ];
+    const sharedId = oid().toString();
+    const shared = { _id: new mongoose.Types.ObjectId(sharedId), tipo: 'compartido', miembros: [new mongoose.Types.ObjectId(userId)] };
+
+    beforeEach(() => {
+      (RecurringItem.find as vi.Mock).mockResolvedValue([...items, cobee, { ...cobee, _id: oid(), nombre: 'Viejo', activo: false }]);
+      (CategoryAlias.find as vi.Mock).mockReturnValue({ lean: async () => aliases });
+    });
+
+    it('lists the assigned incomes of a personal group, with the aliases that fall in them', async () => {
+      const funds = await service.fundsForExpenses(groupId, userId);
+
+      expect(funds).toEqual([{ recurrente_id: cobee._id.toString(), nombre: 'Cobee', categoria: 'Fiesta', categorias: ['fiesta', 'copas'] }]);
+      expect(CategoryAlias.find).toHaveBeenCalledWith({ $or: [{ grupo_id: groupId }, { grupo_id: null }] });
+    });
+
+    it('in a shared group, uses only the personal budgets that include other groups', async () => {
+      (Group.findById as vi.Mock).mockResolvedValue(shared);
+      (Group.find as vi.Mock).mockResolvedValue([personalGroup()]);
+      expect(await service.fundsForExpenses(sharedId, userId)).toEqual([]);
+
+      (Group.find as vi.Mock).mockResolvedValue([personalGroup({ incluirOtrosGrupos: true })]);
+      expect((await service.fundsForExpenses(sharedId, userId)).map(f => f.nombre)).toEqual(['Cobee']);
+      expect(Group.find).toHaveBeenCalledWith({ miembros: userId, tipo: 'personal' });
+    });
+
+    it('refuses groups you are not in', async () => {
+      (Group.findById as vi.Mock).mockResolvedValue({ ...shared, miembros: [] });
+      await expect(service.fundsForExpenses(sharedId, userId)).rejects.toThrow('No perteneces a este grupo');
+    });
+  });
 });

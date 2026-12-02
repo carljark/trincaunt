@@ -1055,6 +1055,40 @@ export class BudgetService {
     return requested === null || !current ? today : current;
   }
 
+  /**
+   * Los ingresos asignados a una categoría que pueden pagar los gastos que apuntes en este
+   * grupo: los de tus presupuestos personales que cuentan este grupo (el mismo grupo personal,
+   * o un compartido si ese presupuesto incluye otros grupos). Para cada uno, las categorías
+   * (normalizadas) que caen en él: la suya y los alias de este grupo o globales que la tienen
+   * como principal. Sirve para ofrecer «pagado con Cobee» al apuntar un gasto.
+   */
+  async fundsForExpenses(groupId: string, userId: string) {
+    if (!mongoose.isValidObjectId(groupId)) throw new AppError('Grupo no válido', 400);
+    const group = await Group.findById(groupId);
+    if (!group) throw new AppError('Grupo no encontrado', 404);
+    if (!group.miembros.some(m => m.toString() === userId)) throw new AppError('No perteneces a este grupo', 403);
+
+    const budgets = group.tipo === 'personal'
+      ? [group]
+      : (await Group.find({ miembros: userId, tipo: 'personal' }))
+        .filter(g => ({ ...PRESUPUESTO_POR_DEFECTO, ...(g.presupuesto ? JSON.parse(JSON.stringify(g.presupuesto)) : {}) }).incluirOtrosGrupos);
+    if (!budgets.length) return [];
+
+    const funds = (await RecurringItem.find({ grupo_id: { $in: budgets.map(g => g._id) }, tipo: 'ingreso' }))
+      .filter(i => i.activo !== false && i.categoriaDestino?.trim());
+    if (!funds.length) return [];
+
+    const aliases = await CategoryAlias.find({ $or: [{ grupo_id: groupId }, { grupo_id: null }] }).lean();
+    return funds.map(item => {
+      const categoria = normalize(item.categoriaDestino!);
+      const categorias = new Set([categoria]);
+      for (const alias of aliases) {
+        if (alias.mainCategories.some(c => normalize(c) === categoria)) categorias.add(normalize(alias.alias));
+      }
+      return { recurrente_id: idOf(item._id), nombre: item.nombre, categoria: item.categoriaDestino!.trim(), categorias: [...categorias] };
+    });
+  }
+
   async listRecurringItems(groupId: string, userId: string) {
     await this.getBudgetGroup(groupId, userId);
     return RecurringItem.find({ grupo_id: groupId }).sort({ tipo: 1, nombre: 1 });
