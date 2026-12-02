@@ -4,6 +4,8 @@ import { IUserPopulated } from '../types/user';
 import MemberToggleGroup from './MemberToggleGroup';
 import Dialog from './Dialog';
 import CategoryPicker from './CategoryPicker';
+import { budgetApi } from '../utils/budgetApi';
+import { IExpenseFund } from '../types/budget';
 import './AddExpenseModal.scss';
 
 interface AddExpenseModalProps {
@@ -18,6 +20,8 @@ interface AddExpenseModalProps {
 
 const apiHost = import.meta.env.VITE_API_HOST;
 const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || '/api/v1';
+
+const normalize = (value: string) => value.trim().toLocaleLowerCase('es');
 
 const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ groupId, token, members, onClose, onExpenseAction, paidByInitial, expenseToEdit }) => {
   const [expenseData, setExpenseData] = useState({
@@ -36,6 +40,10 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ groupId, token, membe
   const today = new Date();
   const formattedToday = today.toISOString().split('T')[0];
   const [expenseDate, setExpenseDate] = useState<string>(expenseToEdit?.fecha?.split('T')[0] || formattedToday);
+  const [funds, setFunds] = useState<IExpenseFund[]>([]);
+  const [paidWithFund, setPaidWithFund] = useState<boolean>(expenseToEdit?.pagadoConSaldo === true);
+  // El ingreso asignado (p. ej. Cobee) que cubre alguna de las categorías elegidas
+  const fund = funds.find(f => categories.some(c => f.categorias.includes(normalize(c))));
   const memberOptions = members.map(m => ({ value: m._id, label: m.nombre }));
 
   useEffect(() => {
@@ -74,6 +82,14 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ groupId, token, membe
     fetchLocations();
   }, [token]);
 
+  useEffect(() => {
+    let cancelled = false;
+    budgetApi.getExpenseFunds(token, groupId)
+      .then(list => { if (!cancelled && Array.isArray(list)) setFunds(list); })
+      .catch(() => { /* sin la casilla: el gasto sale de la cuenta, como siempre */ });
+    return () => { cancelled = true; };
+  }, [token, groupId]);
+
   const handleSubmitExpense = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -101,6 +117,9 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ groupId, token, membe
       fecha: expenseDate,
       localization: expenseData.localization,
     };
+    // Solo se manda si cambia algo: true lo marca, null lo quita (vuelve a la cuenta)
+    if (fund && paidWithFund) expensePayload.pagadoConSaldo = true;
+    else if (expenseToEdit?.pagadoConSaldo) expensePayload.pagadoConSaldo = null;
 
     if (!assumeExpense) {
       if (selectedParticipants.length === 0) {
@@ -254,6 +273,19 @@ const AddExpenseModal: React.FC<AddExpenseModalProps> = ({ groupId, token, membe
           {/* Categorías */}
           <CategoryPicker token={token} value={categories} onChange={setCategories} />
         </div>
+
+        {/* Pagado con el ingreso asignado a la categoría */}
+        {fund && (
+          <label className="expense-modal__checkbox">
+            <input
+              className="expense-modal__checkbox-input"
+              type="checkbox"
+              checked={paidWithFund}
+              onChange={e => setPaidWithFund(e.target.checked)}
+            />
+            <span>Pagado con {fund.nombre}</span>
+          </label>
+        )}
 
         {/* Pagado por */}
         <div className="expense-modal__field">

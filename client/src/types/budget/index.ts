@@ -131,6 +131,15 @@ export interface IAssignedFund {
   gastos: IAssignedFundExpense[];
 }
 
+// Ingreso asignado que puede pagar un gasto al apuntarlo, con las categorías (normalizadas,
+// alias incluidos) que caen en él
+export interface IExpenseFund {
+  recurrente_id: string;
+  nombre: string;
+  categoria: string;
+  categorias: string[];
+}
+
 export interface IBudgetSummary {
   ciclo: {
     inicio: string;

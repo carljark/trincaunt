@@ -11,4 +11,5 @@ export interface IExpensePopulated {
   asume_gasto: boolean;
   categoria?: string[];
   localization?: string;
+  pagadoConSaldo?: boolean; // pagado con el ingreso asignado a su categoría (p. ej. Cobee)
 }
