@@ -497,7 +497,7 @@ describe('BudgetTab', () => {
     expect(screen.getAllByText('Tu parte en otros grupos')).toHaveLength(2); // desglose y tarjeta
   });
 
-  it('shows an income assigned to a category apart, and lets each expense be marked as paid with it', async () => {
+  it('shows an income assigned to a category apart with the expenses paid with it, and lets each one be unmarked', async () => {
     const onExpensesChanged = vi.fn();
     api.getSummary.mockResolvedValue(summary({
       gastado: 75,
@@ -511,8 +511,7 @@ describe('BudgetTab', () => {
           ],
           gastos: [
             { _id: 'cervezas', grupo_id: 'g1', descripcion: 'Cervezas', fecha: '2026-10-28', importe: 12, cubierto: 0, pagadoConSaldo: true },
-            { _id: 'disco', grupo_id: 'g1', descripcion: 'Discoteca', fecha: '2026-10-30', importe: 100, cubierto: 100, pagadoConSaldo: true },
-            { _id: 'ron', grupo_id: 'g1', descripcion: 'Ron del súper', fecha: '2026-11-01', importe: 25, cubierto: 0, pagadoConSaldo: false }
+            { _id: 'disco', grupo_id: 'g1', descripcion: 'Discoteca', fecha: '2026-10-30', importe: 100, cubierto: 100, pagadoConSaldo: true }
           ]
         }]
       }
@@ -525,17 +524,14 @@ describe('BudgetTab', () => {
     expect(normalize(screen.getByText(/gastado 100,00/).textContent)).toBe('220,00 € · gastado 100,00 € · queda 120,00 € · 220,00 € llegan el 15 nov');
     expect(screen.getByText(/sin saldo de Cobee ese día/)).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Discoteca pagado con Cobee' })).toBeChecked();
-    const ron = screen.getByRole('checkbox', { name: 'Ron del súper pagado con Cobee' });
-    expect(ron).not.toBeChecked();
+    expect(screen.getByText(/Solo salen los gastos marcados como pagados con Cobee/)).toBeInTheDocument();
 
     openSection('Cómo sale la cuenta');
     expect(screen.getByText('Pagado con saldos asignados (Cobee)')).toBeInTheDocument();
 
-    fireEvent.click(ron);
-    await waitFor(() => expect(api.setPaidWithFund).toHaveBeenCalledWith('tok', 'ron', true));
     fireEvent.click(screen.getByRole('checkbox', { name: 'Discoteca pagado con Cobee' }));
     await waitFor(() => expect(api.setPaidWithFund).toHaveBeenCalledWith('tok', 'disco', null));
-    await waitFor(() => expect(onExpensesChanged).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(onExpensesChanged).toHaveBeenCalledTimes(1));
   });
 
   it('reloads when the page refreshes its data', async () => {

@@ -732,8 +732,8 @@ export class BudgetService {
   /**
    * Paga con los saldos asignados los gastos de su categoría marcados como pagados con ellos
    * (pagadoConSaldo true), por fecha. Cada gasto solo puede usar lo que ya había entrado ese
-   * día menos lo que ya se gastó; lo que sobrepasa sale de la cuenta. Los demás gastos de la
-   * categoría se listan sin tocar el saldo, para poder marcarlos. Si un gasto cae en varios
+   * día menos lo que ya se gastó; lo que sobrepasa sale de la cuenta. Solo se listan los marcados:
+   * los demás gastos de la categoría salen de la cuenta como cualquier otro. Si un gasto cae en varios
    * saldos, va del primero al siguiente.
    */
   private applyFunds(funds: FundInput[], expenses: IExpense[], categories: Map<IExpense, Set<string>>, userId: string) {
@@ -744,17 +744,17 @@ export class BudgetService {
 
     const sorted = [...expenses].sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime());
     for (const expense of sorted) {
+      if (expense.pagadoConSaldo !== true) continue;
       const share = round2(userShareOf(expense, userId));
       if (!share) continue;
       const cats = categories.get(expense) ?? new Set<string>();
-      const conSaldo = expense.pagadoConSaldo === true;
       const dia = dayOf(expense.fecha);
       let left = share;
       let listed = false;
       funds.forEach((fund, i) => {
         if (!cats.has(normalize(fund.categoria))) return;
         const saldo = saldos[i];
-        const take = conSaldo ? round2(Math.min(left, Math.max(0, enCaja(fund, dia) - saldo.gastado))) : 0;
+        const take = round2(Math.min(left, Math.max(0, enCaja(fund, dia) - saldo.gastado)));
         // Cada gasto sale en el primer saldo de su categoría y en los demás que lo paguen
         if (listed && !take) return;
         listed = true;
@@ -767,7 +767,7 @@ export class BudgetService {
           fecha: dia,
           importe: share,
           cubierto: take,
-          pagadoConSaldo: conSaldo
+          pagadoConSaldo: true
         });
       });
       if (left < share) covered.set(expense, round2(share - left));
