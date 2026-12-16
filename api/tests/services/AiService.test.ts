@@ -113,6 +113,29 @@ describe('AiService - respaldo OpenRouter', () => {
     vi.unstubAllGlobals();
   });
 
+  it('pasa a OpenRouter si Gemini tarda más del límite', async () => {
+    const { GoogleGenAI } = await import('@google/genai');
+    const aiInstance = new GoogleGenAI({});
+    // Gemini no contesta nunca: solo termina cuando se aborta la llamada
+    const generateContent = vi.fn((params: any) => new Promise((_, reject) => {
+      params.config.abortSignal.addEventListener('abort', () => reject(new Error('aborted')));
+    }));
+    aiInstance.models.generateContent = generateContent as any;
+    vi.spyOn(AiService as any, 'ai', 'get').mockReturnValue(aiInstance);
+    vi.spyOn(AiService as any, 'geminiTimeoutMs', 'get').mockReturnValue(20);
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ choices: [{ message: { content: '[{"descripcion":"Taxi","monto":12}]' } }] })
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await AiService.parseExpenseFromText('Taxi 12 €');
+
+    expect(result).toEqual([{ descripcion: 'Taxi', monto: 12 }]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal);
+  });
+
   it('debería usar OpenRouter con una foto si Gemini falla', async () => {
     await geminiFailing();
     const fetchMock = vi.fn().mockResolvedValue({
