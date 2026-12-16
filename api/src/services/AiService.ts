@@ -45,6 +45,11 @@ export type ExpenseInput =
   | { kind: 'text'; text: string };
 
 class AiService {
+  // Si Gemini tarda más, cuenta como fallo y se pasa a OpenRouter (en picos de demanda
+  // Gemini ha llegado a tardar minutos). OpenRouter tiene su propio límite, para no colgar la petición.
+  private geminiTimeoutMs = 30_000;
+  private openRouterTimeoutMs = 60_000;
+
   private get ai(): GoogleGenAI {
     return new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
   }
@@ -201,6 +206,7 @@ Si la imagen es un recibo con múltiples productos o ítems, agrúpalos si es l�
       contents: [prompt, ...content],
       config: {
         responseMimeType: 'application/json',
+        abortSignal: AbortSignal.timeout(this.geminiTimeoutMs),
       }
     });
     return response.text || '';
@@ -219,6 +225,7 @@ Si la imagen es un recibo con múltiples productos o ítems, agrúpalos si es l�
       ];
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
+      signal: AbortSignal.timeout(this.openRouterTimeoutMs),
       headers: {
         Authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`,
         'Content-Type': 'application/json',
