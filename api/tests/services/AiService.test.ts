@@ -65,6 +65,36 @@ describe('AiService (TDD)', () => {
   });
 });
 
+describe('AiService - modelo de Gemini', () => {
+  const useGemini = async () => {
+    const { GoogleGenAI } = await import('@google/genai');
+    const aiInstance = new GoogleGenAI({});
+    const generateContent = vi.fn().mockResolvedValue({ text: '[]' });
+    aiInstance.models.generateContent = generateContent;
+    vi.spyOn(AiService as any, 'ai', 'get').mockReturnValue(aiInstance);
+    return generateContent;
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it('usa gemini-4-hydrogen por defecto', async () => {
+    vi.stubEnv('GEMINI_MODEL', '');
+    const generateContent = await useGemini();
+    await AiService.parseExpenseFromMedia(Buffer.from('x'), 'image/jpeg');
+    expect(generateContent.mock.calls[0][0].model).toBe('gemini-4-hydrogen');
+  });
+
+  it('usa el modelo de GEMINI_MODEL si está definido', async () => {
+    vi.stubEnv('GEMINI_MODEL', 'gemini-4-neon');
+    const generateContent = await useGemini();
+    await AiService.parseExpenseFromMedia(Buffer.from('x'), 'image/jpeg');
+    expect(generateContent.mock.calls[0][0].model).toBe('gemini-4-neon');
+  });
+});
+
 describe('AiService - respaldo OpenRouter', () => {
   const geminiFailing = async () => {
     const { GoogleGenAI } = await import('@google/genai');
