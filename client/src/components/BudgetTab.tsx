@@ -578,13 +578,11 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
                               <span className="budget__line-name">{g.descripcion}</span>
                               <span className="budget__line-meta">
                                 {formatShortDate(g.fecha)} · {formatEuros(g.importe)}
-                                {!g.pagadoConSaldo
-                                  ? ' · con la cuenta'
-                                  : g.cubierto === 0
-                                    ? ` · sin saldo de ${f.nombre} ese día: de la cuenta`
-                                    : g.cubierto < g.importe
-                                      ? ` · ${formatEuros(g.cubierto)} de ${f.nombre}, el resto de la cuenta`
-                                      : ''}
+                                {g.cubierto === 0
+                                  ? ` · sin saldo de ${f.nombre} ese día: de la cuenta`
+                                  : g.cubierto < g.importe
+                                    ? ` · ${formatEuros(g.cubierto)} de ${f.nombre}, el resto de la cuenta`
+                                    : ''}
                               </span>
                             </span>
                             <label className="budget__fund-check">
@@ -601,10 +599,10 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
                         ))}
                       </ul>
                       {f.gastos.length === 0 && (
-                        <span className="budget__limit-detail">Aún no hay gastos de {f.categoria} en este ciclo.</span>
+                        <span className="budget__limit-detail">Aún no hay gastos pagados con {f.nombre} en este ciclo. Márcalo al añadir o editar un gasto de {f.categoria}.</span>
                       )}
                       {f.gastos.length > 0 && (
-                        <span className="budget__limit-detail">Marca los que pagaste con {f.nombre}; el resto sale de la cuenta.</span>
+                        <span className="budget__limit-detail">Solo salen los gastos marcados como pagados con {f.nombre}; el resto de {f.categoria} sale de la cuenta.</span>
                       )}
                     </li>
                   );

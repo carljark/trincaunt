@@ -284,7 +284,7 @@ describe('BudgetService', () => {
       expect(summary.disponible).toBe(910);
     });
 
-    it('pays only the expenses marked as paid with it, from the day it arrived, and the rest from the account', async () => {
+    it('pays and lists only the expenses marked as paid with it, from the day it arrived, and the rest from the account', async () => {
       (Group.findById as vi.Mock).mockResolvedValue(personalGroup({
         diaInicioCiclo: 28, ahorroObjetivo: 0, incluirOtrosGrupos: false, limitesCategoria: [{ categoria: 'Fiesta', limite: 180 }]
       }));
@@ -310,10 +310,10 @@ describe('BudgetService', () => {
       expect(fondo.gastos.map(g => [g.descripcion, g.importe, g.cubierto, g.pagadoConSaldo])).toEqual([
         ['Cervezas', 12, 0, true],
         ['Discoteca', 150, 150, true],
-        ['Ron del súper', 25, 0, false],
+        // El ron es de Fiesta pero no está marcado: sale de la cuenta y no se lista
         ['Copas', 100, 70, true]
       ]);
-      expect(fondo.gastos[2]._id).toBe(ron._id.toString());
+      expect(fondo.gastos.map(g => g._id)).not.toContain(ron._id.toString());
       expect(summary.saldosAsignados.cubierto).toBe(220);
       expect(summary.gastosVariables).toBe(327);
       expect(summary.gastado).toBe(107);
