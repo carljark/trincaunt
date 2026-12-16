@@ -2,6 +2,9 @@ import { GoogleGenAI } from '@google/genai';
 import { AppError } from '../utils/AppError';
 import { ParsedReceipt, validateReceipt } from './ReceiptService';
 
+// Modelo de Gemini; se lee al llamar (no al importar) por el orden de carga de dotenv
+const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+
 // Respaldo de Gemini cuando éste falla
 const OPENROUTER_MODEL = 'qwen/qwen3.8-omni-flash';
 
@@ -194,7 +197,7 @@ Si la imagen es un recibo con múltiples productos o ítems, agrúpalos si es l�
         ...(input.text ? [`Mensaje que acompaña al archivo: ${input.text}`] : [])
       ];
     const response = await this.ai.models.generateContent({
-      model: 'gemini-3.6-flash',
+      model: process.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
       contents: [prompt, ...content],
       config: {
         responseMimeType: 'application/json',
