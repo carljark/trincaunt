@@ -391,7 +391,7 @@ export const tools: ToolDef[] = [
     name: 'get_budget_history',
     title: 'Histórico del presupuesto',
     description: 'Lo cobrado, pagado, gastado y lo que sobró en cada uno de los últimos ciclos, y la media de lo que sobra.',
-    input: { groupId: id, ciclos: z.number().int().min(1).max(12).default(6) },
+    input: { groupId: id, ciclos: z.number().int().min(1).max(24).default(6) },
     kind: 'read',
     run: (api, { groupId, ciclos }) => api.get(`/groups/${groupId}/budget/history?ciclos=${ciclos}`)
   }),

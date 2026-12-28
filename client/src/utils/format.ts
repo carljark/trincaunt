@@ -7,6 +7,9 @@ export const formatShortDate = (ymd: string) =>
     .toLocaleDateString('es-ES', { day: 'numeric', month: 'short', timeZone: 'UTC' })
     .replace('.', '');
 
+/** "2026-11-05" -> "5 nov 2026", para listas de más de un año. */
+export const formatDateWithYear = (ymd: string) => `${formatShortDate(ymd)} ${ymd.slice(0, 4)}`;
+
 /** Suma (o resta, con negativos) días a una fecha "YYYY-MM-DD". */
 export const addDays = (ymd: string, days: number) => {
   const date = new Date(`${ymd.slice(0, 10)}T00:00:00Z`);

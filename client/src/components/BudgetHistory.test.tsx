@@ -69,6 +69,17 @@ describe('BudgetHistory', () => {
     expect(screen.getByRole('button', { name: '12 ciclos' })).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('switches to 24 cycles and adds the year when there is more than one', async () => {
+    render(<BudgetHistory groupId="g1" token="tok" />);
+    await screen.findByRole('table');
+    const dates = Array.from({ length: 14 }, (_, i) => new Date(Date.UTC(2025, 9 + i, 28)).toISOString().slice(0, 10));
+    getHistory.mockResolvedValue(history({ ciclos: dates.slice(0, 13).map((inicio, i) => cycle(inicio, dates[i + 1], {})) }));
+    fireEvent.click(screen.getByRole('button', { name: '24 ciclos' }));
+    await waitFor(() => expect(getHistory).toHaveBeenLastCalledWith('tok', 'g1', 24));
+    expect(await screen.findByRole('rowheader', { name: '28 oct 2025' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: '28 oct 2026' })).toBeInTheDocument();
+  });
+
   it('explains what comes when there is only the current cycle', async () => {
     getHistory.mockResolvedValue(history({ ciclos: [history().ciclos[2]], mediaSobrante: null }));
     render(<BudgetHistory groupId="g1" token="tok" />);

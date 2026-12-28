@@ -161,7 +161,7 @@ export interface BudgetHistory {
   mediaSobrante: number | null;     // de los ciclos terminados
 }
 
-export const MAX_CICLOS_HISTORICO = 12;
+export const MAX_CICLOS_HISTORICO = 24;
 
 export interface ForecastBill {
   recurrente_id: string;

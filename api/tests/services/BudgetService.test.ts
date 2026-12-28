@@ -534,7 +534,7 @@ describe('BudgetService', () => {
 
     it('rejects a bad number of cycles', async () => {
       await expect(service.getHistory(groupId, userId, 0)).rejects.toMatchObject({ statusCode: 400 });
-      await expect(service.getHistory(groupId, userId, 13)).rejects.toMatchObject({ statusCode: 400 });
+      await expect(service.getHistory(groupId, userId, 25)).rejects.toMatchObject({ statusCode: 400 });
       await expect(service.getHistory(groupId, userId, 2.5)).rejects.toMatchObject({ statusCode: 400 });
     });
   });

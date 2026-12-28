@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { IBudgetForecast, ICycleForecastEntry } from '../types/budget';
 import { budgetApi } from '../utils/budgetApi';
 import { ChevronRightIcon } from './icons';
-import { formatEuros, formatShortDate } from '../utils/format';
+import { formatDateWithYear, formatEuros, formatShortDate } from '../utils/format';
 import './BudgetForecast.scss';
 
 interface BudgetForecastProps {
@@ -27,7 +27,7 @@ const tightest = (list: ICycleForecastEntry[]) =>
 
 // Tarjeta del presupuesto: lo que te quedará para gastar en los próximos ciclos
 const BudgetForecast: React.FC<BudgetForecastProps> = ({ groupId, token, refreshKey = 0 }) => {
-  const [ciclos, setCiclos] = useState<number>(13);
+  const [ciclos, setCiclos] = useState<number>(25);
   const [forecast, setForecast] = useState<IBudgetForecast | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Ciclos desplegados (por su fecha de inicio); todos empiezan plegados
@@ -89,7 +89,7 @@ const BudgetForecast: React.FC<BudgetForecastProps> = ({ groupId, token, refresh
 
       {min && (
         <p className="budget-forecast__summary">
-          <span className="budget-forecast__summary-label">El ciclo más justo empieza el {formatShortDate(min.inicio)}</span>
+          <span className="budget-forecast__summary-label">El ciclo más justo empieza el {formatDateWithYear(min.inicio)}</span>
           <span className={`budget-forecast__summary-amount ${min.disponible < 0 ? 'budget-forecast__summary-amount--negative' : ''}`}>
             {signed(min.disponible)}
           </span>

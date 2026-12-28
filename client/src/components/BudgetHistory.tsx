@@ -17,7 +17,7 @@ import {
 } from 'chart.js';
 import { IBudgetHistory, ICycleHistoryEntry } from '../types/budget';
 import { budgetApi } from '../utils/budgetApi';
-import { addDays, formatEuros, formatShortDate } from '../utils/format';
+import { addDays, formatDateWithYear, formatEuros, formatShortDate } from '../utils/format';
 import './BudgetHistory.scss';
 
 ChartJS.register(BarController, BarElement, CategoryScale, LinearScale, LineController, LineElement, PointElement, Tooltip, Legend);
@@ -39,10 +39,10 @@ const GRID_COLOR = '#e9ecef';
 // El ciclo en curso aún no ha terminado: sus barras van más claras
 const PARTIAL_ALPHA = '80';
 
-const OPTIONS = [6, 12] as const;
+const OPTIONS = [6, 12, 24] as const;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
-const range = (c: ICycleHistoryEntry) => `${formatShortDate(c.inicio)} – ${formatShortDate(addDays(c.fin, -1))}`;
+const range = (c: ICycleHistoryEntry) => `${formatDateWithYear(c.inicio)} – ${formatDateWithYear(addDays(c.fin, -1))}`;
 const signed = (n: number) => (n < 0 ? `−${formatEuros(-n)}` : formatEuros(n));
 
 // Tarjeta del presupuesto: cómo te ha ido en los últimos ciclos
@@ -74,10 +74,12 @@ const BudgetHistory: React.FC<BudgetHistoryProps> = ({ groupId, token, refreshKe
   }
 
   const list = history.ciclos;
+  // Con más de un año se repiten los meses
+  const label = list.length > 12 ? formatDateWithYear : formatShortDate;
   const tint = (color: string) => list.map(c => (c.enCurso ? color + PARTIAL_ALPHA : color));
 
   const data: ChartData<'bar' | 'line', number[], string> = {
-    labels: list.map(c => formatShortDate(c.inicio)),
+    labels: list.map(c => label(c.inicio)),
     datasets: [
       {
         type: 'line',
@@ -218,7 +220,7 @@ const BudgetHistory: React.FC<BudgetHistoryProps> = ({ groupId, token, refreshKe
           {[...list].reverse().map(c => (
             <tr key={c.inicio} className="budget-history__tr">
               <th scope="row" className="budget-history__cycle">
-                {formatShortDate(c.inicio)}
+                {label(c.inicio)}
                 {c.enCurso && <span className="budget-history__current">en curso</span>}
               </th>
               <td className="budget-history__td">{formatEuros(c.ingresos)}</td>

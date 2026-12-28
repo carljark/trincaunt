@@ -26,7 +26,7 @@ const bill = (recurrente_id: string, nombre: string, importe: number) => ({
 const cycle = (inicio: string, disponible: number, enCurso = false) => ({
   inicio, fin: inicio, offset: 0, enCurso, ingresos: 2000, facturas: 700, reservas: 0,
   presupuestoGastable: disponible, gastado: 0, disponible, temporales: [],
-  // «lejana» no toca en el próximo año: no sale en ningún ciclo
+  // «lejana» no toca en los próximos 2 años: no sale en ningún ciclo
   partidas: [bill('alquiler', 'Alquiler', 700), bill('visa1', 'Visa (cuota 110 €)', 110), bill('visa2', 'Visa (cuota 120 €)', 120)]
 });
 
@@ -51,7 +51,7 @@ describe('BudgetScenario', () => {
 
   const bodyOf = (call: unknown[]) => JSON.parse((call[1] as RequestInit).body as string);
 
-  it('shows a bubble per active item, grouping variants and hiding those outside the next year', async () => {
+  it('shows a bubble per active item, grouping variants and hiding those outside the next two years', async () => {
     render(<BudgetScenario groupId="g1" token="tok" items={items} onApplied={vi.fn()} />);
     expect(await screen.findByText('600,00 €')).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /^Nómina/ })).toBeInTheDocument();
@@ -59,7 +59,7 @@ describe('BudgetScenario', () => {
     expect(screen.getByRole('button', { name: /^Visa, 2 partidas/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Gimnasio/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Préstamo/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/Una partida no sale porque no toca en el próximo año/)).toBeInTheDocument();
+    expect(screen.getByText(/Una partida no sale porque no toca en los próximos 2 años/)).toBeInTheDocument();
   });
 
   it('removes every item of a grouped bubble at once', async () => {
@@ -99,7 +99,7 @@ describe('BudgetScenario', () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/budget/forecast/simulate'), expect.anything()));
     const call = fetchMock.mock.calls.find(c => String(c[0]).includes('/simulate'))!;
-    expect(bodyOf(call)).toEqual({ ciclos: 13, quitar: ['alquiler'], nuevas: [], cambiar: [] });
+    expect(bodyOf(call)).toEqual({ ciclos: 25, quitar: ['alquiler'], nuevas: [], cambiar: [] });
     expect(await screen.findByText('1300,00 €')).toBeInTheDocument();
     expect(screen.getByText('+700,00 € cada ciclo')).toBeInTheDocument();
     expect(screen.getByText('Ahora: 600,00 €')).toBeInTheDocument();
