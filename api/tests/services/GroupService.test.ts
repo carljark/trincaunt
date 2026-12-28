@@ -243,6 +243,14 @@ describe('GroupService', () => {
         .toEqual([{ hasta: '2026-12-28', importe: 0 }, { hasta: '2027-01-28', importe: 150 }]);
     });
 
+    it('uses the current goal in the current cycle after moving the cycle start back', () => {
+      // El objetivo pasó de 100 a 200 el 1 de mayo; el 10, el cobro pasa al día 15: el ciclo actual empieza el 15 de abril
+      const saved = config(200, { diaInicioCiclo: 1, ahorroAnterior: [{ hasta: '2026-04-20', importe: 50 }, { hasta: '2026-05-01', importe: 100 }] });
+      const clamped = [{ hasta: '2026-04-15', importe: 50 }];
+      expect(keepPastSavings(config(200, { diaInicioCiclo: 15 }), saved, day('2026-05-10')).ahorroAnterior).toEqual(clamped);
+      expect(keepPastSavings(config(300, { diaInicioCiclo: 15 }), saved, day('2026-05-10')).ahorroAnterior).toEqual(clamped);
+    });
+
     it('keeps what was saved, and only that, when the goal does not change', () => {
       const saved = [{ hasta: '2026-12-28', importe: 0 }];
       expect(keepPastSavings(config(150), config(150), day('2026-12-30'))).not.toHaveProperty('ahorroAnterior');

@@ -1,4 +1,4 @@
-import Group, { IGroup, IGroupPresupuesto, ILimiteCategoria, MAX_LIMITES_CATEGORIA, PRESUPUESTO_POR_DEFECTO } from '../models/Group';
+import Group, { IGroup, IGroupPresupuesto, ILimiteCategoria, MAX_AHORROS_ANTERIORES, MAX_LIMITES_CATEGORIA, PRESUPUESTO_POR_DEFECTO } from '../models/Group';
 import RecurringItem from '../models/RecurringItem';
 import Income from '../models/Income';
 import BudgetAlert from '../models/BudgetAlert';
@@ -78,11 +78,15 @@ export const validatePresupuesto = (input: unknown, current?: IGroupPresupuesto 
  * cuenta desde el ciclo actual. Si se cambia varias veces en un ciclo, vale el de antes del primero.
  */
 export const keepPastSavings = (next: IGroupPresupuesto, current: IGroupPresupuesto | null | undefined, today: Date): IGroupPresupuesto => {
-  const anteriores = (current?.ahorroAnterior ?? []).map(({ hasta, importe }) => ({ hasta, importe }));
   const antes = current?.ahorroObjetivo ?? PRESUPUESTO_POR_DEFECTO.ahorroObjetivo;
   const inicio = cycleContaining(today, next.diaInicioCiclo).inicio.toISOString().slice(0, 10);
-  if (next.ahorroObjetivo !== antes && !anteriores.some(a => a.hasta >= inicio)) anteriores.push({ hasta: inicio, importe: antes });
-  return anteriores.length ? { ...next, ahorroAnterior: anteriores } : next;
+  // Con otro día de cobro el ciclo actual puede empezar antes que lo guardado, que se recorta:
+  // en el ciclo actual vale siempre el objetivo de ahora
+  const anteriores = (current?.ahorroAnterior ?? [])
+    .map(({ hasta, importe }) => ({ hasta: hasta > inicio ? inicio : hasta, importe }))
+    .filter((a, i, list) => list.findIndex(b => b.hasta === a.hasta) === i);
+  if (next.ahorroObjetivo !== antes && !anteriores.some(a => a.hasta === inicio)) anteriores.push({ hasta: inicio, importe: antes });
+  return anteriores.length ? { ...next, ahorroAnterior: anteriores.slice(-MAX_AHORROS_ANTERIORES) } : next;
 };
 
 export class GroupService {

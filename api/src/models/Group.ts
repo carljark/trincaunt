@@ -42,6 +42,8 @@ export const PRESUPUESTO_POR_DEFECTO: IGroupPresupuesto = {
 };
 
 export const MAX_LIMITES_CATEGORIA = 30;
+// Uno por ciclo como mucho: los 10 años atrás que admite el resumen
+export const MAX_AHORROS_ANTERIORES = 120;
 
 export interface IGroup extends Document {
   nombre: string;
