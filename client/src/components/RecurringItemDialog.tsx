@@ -215,7 +215,7 @@ const RecurringItemDialog: React.FC<RecurringItemDialogProps> = ({ token, item, 
             <p className="recurring-item__hint">
               Para dinero que solo sirve para una cosa, como una tarjeta de Cobee. No suma a lo que tienes para el día a día.
               Paga los gastos de esa categoría (y de sus alias) que marques como pagados con él, desde el día en que entra.
-              Lo que no gastes no pasa al ciclo siguiente.
+              Lo que no gastes vale hasta el siguiente cobro.
             </p>
           </>
         )}

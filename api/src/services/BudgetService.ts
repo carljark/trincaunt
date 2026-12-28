@@ -83,7 +83,8 @@ export interface AssignedFundExpense {
  * Ingreso asignado a una categoría (p. ej. Cobee → Fiesta): no entra en el disponible general.
  * Paga los gastos de esa categoría marcados como pagados con él (pagadoConSaldo), solo con lo
  * ya cobrado y solo los gastos del día en que entró o posteriores; lo que sobrepasa sale de la
- * cuenta. Lo que no se gasta no pasa al ciclo siguiente.
+ * cuenta. Cada cobro vale hasta que entra el siguiente, aunque entre medias empiece otro ciclo
+ * del presupuesto; lo que quede entonces se pierde.
  */
 export interface AssignedFund {
   recurrente_id: string;
@@ -93,7 +94,9 @@ export interface AssignedFund {
   recibido: number;
   previsto: number;
   gastado: number;   // lo que han pagado con él los gastos del ciclo
-  restante: number;  // recibido - gastado
+  restante: number;  // lo que queda del último cobro (periodo.importe - periodo.gastado)
+  // El último cobro, que puede ser de un ciclo anterior, y lo gastado desde que entró
+  periodo: { desde: string; importe: number; gastado: number } | null;
   lineas: BudgetLine<IncomeEstado>[];
   gastos: AssignedFundExpense[];
 }
@@ -262,7 +265,7 @@ const inCycle = (date: Date, cycle: Cycle) => date >= cycle.inicio && date < cyc
 const fundItemsOf = (items: IRecurringItem[]) =>
   new Map(items.filter(i => i.tipo === 'ingreso' && i.categoriaDestino?.trim()).map(i => [idOf(i._id), i]));
 
-// Lo cobrado de un saldo asignado: cada entrada solo paga gastos de su fecha (YYYY-MM-DD) o posteriores
+// Lo cobrado de un saldo asignado: cada entrada paga gastos desde su fecha (YYYY-MM-DD) hasta la de la siguiente
 type FundInput = { recurrente_id: string; categoria: string; entradas: { fecha: string; importe: number }[] };
 const dayOf = (date: Date | string) => ymd(toCalendarDate(date));
 
@@ -334,32 +337,42 @@ export class BudgetService {
       'recibido',
       'previsto'
     );
+    // En un ciclo futuro no se sabe qué quedará: antes puede entrar otro cobro
+    const previo = await this.fundsBefore(groupId, userId, cycle.inicio <= today ? [...fundItems.keys()] : [], cycle.inicio, config.incluirOtrosGrupos);
     const isFundLine = (l: BudgetLine<IncomeEstado>) => !!l.recurrente_id && fundItems.has(l.recurrente_id);
     const ingresos = todosIngresos.filter(l => !isFundLine(l));
     const fundSources = [...fundItems.values()]
-      .map(item => ({ item, lineas: todosIngresos.filter(l => l.recurrente_id === idOf(item._id)) }))
-      .filter(f => f.lineas.length > 0);
+      .map(item => ({
+        item,
+        lineas: todosIngresos.filter(l => l.recurrente_id === idOf(item._id)),
+        previas: previo.entradas.get(idOf(item._id)) ?? []
+      }))
+      .filter(f => f.lineas.length > 0 || f.previas.length > 0);
 
     const variables = expenses.filter(e => !e.recurrente_id);
     const gastosVariables = sum(variables.map(e => userShareOf(e, userId)));
     const otros = config.incluirOtrosGrupos ? await this.otherGroupsShare(groupId, userId, cycle) : null;
     const otrosGrupos = otros && { total: otros.total, grupos: otros.grupos };
     const candidates = [...variables, ...(otros?.expenses ?? [])];
-    const categories = config.limitesCategoria.length || fundSources.length ? await this.expandCategories(candidates) : new Map();
+    const categories = config.limitesCategoria.length || fundSources.length
+      ? await this.expandCategories([...previo.gastos, ...candidates])
+      : new Map();
     const funds = this.applyFunds(
-      fundSources.map(({ item, lineas }) => ({
+      fundSources.map(({ item, lineas, previas }) => ({
         recurrente_id: idOf(item._id),
         categoria: item.categoriaDestino!.trim(),
-        entradas: lineas.filter(l => l.estado === 'recibido').map(l => ({ fecha: l.fecha, importe: l.importe }))
+        entradas: [...previas, ...lineas.filter(l => l.estado === 'recibido').map(l => ({ fecha: l.fecha, importe: l.importe }))]
       })),
-      candidates,
+      [...previo.gastos, ...candidates],
       categories,
       userId
     );
+    const cubierto = sum(candidates.map(e => funds.covered.get(e) ?? 0));
     const saldosAsignados = {
-      cubierto: funds.cubierto,
+      cubierto,
       lineas: fundSources.map(({ item, lineas }, i): AssignedFund => {
-        const { gastado, gastos } = funds.saldos[i];
+        const { periodo } = funds.saldos[i];
+        const gastos = funds.saldos[i].gastos.filter(g => g.fecha >= ymd(cycle.inicio));
         const recibido = sum(lineas.filter(l => l.estado === 'recibido').map(l => l.importe));
         const previsto = sum(lineas.filter(l => l.estado === 'previsto').map(l => l.importe));
         return {
@@ -369,8 +382,9 @@ export class BudgetService {
           importe: round2(recibido + previsto),
           recibido,
           previsto,
-          gastado,
-          restante: round2(recibido - gastado),
+          gastado: sum(gastos.map(g => g.cubierto)),
+          restante: periodo ? round2(periodo.importe - periodo.gastado) : 0,
+          periodo,
           lineas,
           gastos
         };
@@ -382,7 +396,7 @@ export class BudgetService {
     const facturasTotal = sum(facturas.map(netOf));
     const reservasTotal = sum(reservas.map(r => r.cuota));
     const presupuestoGastable = round2(ingresosTotal - facturasTotal - reservasTotal - config.ahorroObjetivo + (arrastre?.importe ?? 0));
-    const gastado = round2(gastosVariables + (otrosGrupos?.total ?? 0) - funds.cubierto);
+    const gastado = round2(gastosVariables + (otrosGrupos?.total ?? 0) - cubierto);
     const disponible = round2(presupuestoGastable - gastado);
 
     const diasTotales = daysBetween(cycle.inicio, cycle.fin);
@@ -529,7 +543,19 @@ export class BudgetService {
     const fundItems = fundItemsOf(incomeItems ?? []);
     const fundOf = (income: IIncome) => (income.recurrente_id ? fundItems.get(idOf(income.recurrente_id)) : undefined);
     const variablesAll = [...expenses.filter(e => !e.recurrente_id), ...otherExpenses];
-    const categories = fundItems.size && incomes.some(fundOf) ? await this.expandCategories(variablesAll) : new Map();
+    const previo = await this.fundsBefore(groupId, userId, [...fundItems.keys()], cycles[0].inicio, config.incluirOtrosGrupos);
+    // Solo lo cobrado de verdad en cada saldo asignado paga gastos. Se calcula con todos los ciclos
+    // a la vez: un cobro puede pagar gastos del ciclo siguiente
+    const funds = [...fundItems.values()].map(item => ({
+      recurrente_id: idOf(item._id),
+      categoria: item.categoriaDestino!.trim(),
+      entradas: [
+        ...(previo.entradas.get(idOf(item._id)) ?? []),
+        ...incomes.filter(e => fundOf(e) === item).map(e => ({ fecha: dayOf(e.fecha), importe: e.monto }))
+      ]
+    })).filter(f => f.entradas.length > 0);
+    const conSaldo = [...previo.gastos, ...variablesAll];
+    const { covered } = this.applyFunds(funds, conSaldo, funds.length ? await this.expandCategories(conSaldo) : new Map(), userId);
 
     const entries = cycles.map((cycle, i): CycleHistoryEntry & { vacio: boolean } => {
       const mine = expenses.filter(e => inCycle(e.fecha, cycle));
@@ -540,13 +566,7 @@ export class BudgetService {
       const gastosVariables = sum(variables.map(e => userShareOf(e, userId)));
       const otrosGrupos = sum(others.map(e => userShareOf(e, userId)));
       const ingresos = sum(cobrado.filter(e => !fundOf(e)).map(e => e.monto));
-      // Solo lo cobrado de verdad en cada saldo asignado paga gastos
-      const funds = [...fundItems.values()].map(item => ({
-        recurrente_id: idOf(item._id),
-        categoria: item.categoriaDestino!.trim(),
-        entradas: cobrado.filter(e => fundOf(e) === item).map(e => ({ fecha: dayOf(e.fecha), importe: e.monto }))
-      })).filter(f => f.entradas.length > 0);
-      const { cubierto: pagadoConSaldos } = this.applyFunds(funds, [...variables, ...others], categories, userId);
+      const pagadoConSaldos = sum([...variables, ...others].map(e => covered.get(e) ?? 0));
       const gastado = round2(facturas + gastosVariables + otrosGrupos - pagadoConSaldos);
       return {
         inicio: ymd(cycle.inicio),
@@ -730,17 +750,54 @@ export class BudgetService {
   }
 
   /**
+   * Lo que puede quedar de los saldos asignados al llegar a `inicio`: el último cobro anterior de
+   * cada uno (de hasta un año antes) y los gastos marcados desde entonces, que ya gastaron parte.
+   */
+  private async fundsBefore(groupId: string, userId: string, fundIds: string[], inicio: Date, incluirOtrosGrupos: boolean) {
+    const entradas = new Map<string, FundInput['entradas']>();
+    if (!fundIds.length) return { entradas, gastos: [] as IExpense[] };
+
+    const cobros = (await Income.find({ grupo_id: groupId, recurrente_id: { $in: fundIds }, fecha: { $gte: shiftMonths(inicio, -12), $lt: inicio } }))
+      .filter(i => i.recurrente_id && i.fecha < inicio);
+    for (const id of fundIds) {
+      const suyos = cobros.filter(i => idOf(i.recurrente_id) === id).map(i => ({ fecha: dayOf(i.fecha), importe: i.monto }));
+      const ultimo = suyos.map(e => e.fecha).sort().pop();
+      if (ultimo) entradas.set(id, suyos.filter(e => e.fecha === ultimo));
+    }
+    if (!entradas.size) return { entradas, gastos: [] as IExpense[] };
+
+    const desde = toCalendarDate([...entradas.values()].map(e => e[0].fecha).sort()[0]);
+    const otros = incluirOtrosGrupos
+      ? await Group.find({ miembros: userId, _id: { $ne: groupId }, tipo: { $ne: 'personal' } })
+      : [];
+    const gastos = (await Expense.find({
+      grupo_id: { $in: [groupId, ...otros.map(g => g._id)] },
+      pagadoConSaldo: true,
+      fecha: { $gte: desde, $lt: inicio }
+    })).filter(e => e.pagadoConSaldo === true && e.fecha >= desde && e.fecha < inicio
+      && !(e.recurrente_id && idOf(e.grupo_id) === groupId));
+    return { entradas, gastos };
+  }
+
+  /**
    * Paga con los saldos asignados los gastos de su categoría marcados como pagados con ellos
-   * (pagadoConSaldo true), por fecha. Cada gasto solo puede usar lo que ya había entrado ese
-   * día menos lo que ya se gastó; lo que sobrepasa sale de la cuenta. Solo se listan los marcados:
+   * (pagadoConSaldo true), por fecha. Cada gasto solo puede usar lo que queda del último cobro
+   * que ya había entrado ese día; lo que sobrepasa sale de la cuenta. Solo se listan los marcados:
    * los demás gastos de la categoría salen de la cuenta como cualquier otro. Si un gasto cae en varios
    * saldos, va del primero al siguiente.
    */
   private applyFunds(funds: FundInput[], expenses: IExpense[], categories: Map<IExpense, Set<string>>, userId: string) {
     const covered = new Map<IExpense, number>();
-    const saldos = funds.map(() => ({ gastado: 0, gastos: [] as AssignedFundExpense[] }));
-    if (!funds.length) return { covered, saldos, cubierto: 0 };
-    const enCaja = (fund: FundInput, dia: string) => sum(fund.entradas.filter(e => e.fecha <= dia).map(e => e.importe));
+    // Un periodo por cobro, del más antiguo al más reciente (los del mismo día van juntos)
+    const saldos = funds.map(fund => {
+      const periodos = [...new Set(fund.entradas.map(e => e.fecha))].sort().map(desde => ({
+        desde,
+        importe: sum(fund.entradas.filter(e => e.fecha === desde).map(e => e.importe)),
+        gastado: 0
+      }));
+      return { periodos, periodo: periodos[periodos.length - 1] ?? null, gastos: [] as AssignedFundExpense[] };
+    });
+    if (!funds.length) return { covered, saldos };
 
     const sorted = [...expenses].sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime());
     for (const expense of sorted) {
@@ -754,11 +811,12 @@ export class BudgetService {
       funds.forEach((fund, i) => {
         if (!cats.has(normalize(fund.categoria))) return;
         const saldo = saldos[i];
-        const take = round2(Math.min(left, Math.max(0, enCaja(fund, dia) - saldo.gastado)));
+        const periodo = saldo.periodos.filter(p => p.desde <= dia).pop();
+        const take = periodo ? round2(Math.min(left, Math.max(0, periodo.importe - periodo.gastado))) : 0;
         // Cada gasto sale en el primer saldo de su categoría y en los demás que lo paguen
         if (listed && !take) return;
         listed = true;
-        saldo.gastado = round2(saldo.gastado + take);
+        if (periodo) periodo.gastado = round2(periodo.gastado + take);
         left = round2(left - take);
         saldo.gastos.push({
           _id: idOf(expense._id),
@@ -772,7 +830,7 @@ export class BudgetService {
       });
       if (left < share) covered.set(expense, round2(share - left));
     }
-    return { covered, saldos, cubierto: sum([...covered.values()]) };
+    return { covered, saldos };
   }
 
   /**
