@@ -463,6 +463,19 @@ describe('BudgetService', () => {
       expect((await service.getSummary(groupId, userId, -1)).arrastre).not.toHaveProperty('saldoActual');
     });
 
+    it('keeps the savings goal each past cycle had when it changes', async () => {
+      const withGoal = (ahorroObjetivo: number, ahorroAnterior?: object[]) =>
+        (Group.findById as vi.Mock).mockResolvedValue(personalGroup({ diaInicioCiclo: 28, ahorroObjetivo, ahorroAnterior }));
+      withGoal(0);
+      const [before, now] = [await previousBalance(), (await plain()).disponible];
+
+      withGoal(150, [{ hasta: '2026-08-28', importe: 40 }, { hasta: '2026-10-28', importe: 0 }]);
+      expect(await previousBalance()).toBe(before);
+      expect(await plain()).toMatchObject({ ahorroObjetivo: 150, disponible: round(now - 150) });
+      expect((await service.getSummary(groupId, userId, -3, undefined, false)).ahorroObjetivo).toBe(40);
+      expect((await service.getSummary(groupId, userId, -2, undefined, false)).ahorroObjetivo).toBe(0);
+    });
+
     it('keeps a surplus sent to savings out of the cycle', async () => {
       (BudgetCarryover.findOne as vi.Mock).mockResolvedValue({ importe: 150, destino: 'ahorro' });
       const summary = await service.getSummary(groupId, userId);

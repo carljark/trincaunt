@@ -261,6 +261,12 @@ const billMovements = (expenses: IExpense[], userId: string): Movement[] =>
   }));
 const inCycle = (date: Date, cycle: Cycle) => date >= cycle.inicio && date < cycle.fin;
 
+/** El objetivo de ahorro que valía en ese ciclo: cambiarlo no toca los ciclos anteriores. */
+const savingsGoalOn = (config: IGroupPresupuesto, cycle: Cycle): number =>
+  [...(config.ahorroAnterior ?? [])]
+    .sort((a, b) => a.hasta.localeCompare(b.hasta))
+    .find(a => ymd(cycle.inicio) < a.hasta)?.importe ?? config.ahorroObjetivo;
+
 /** Ingresos fijos asignados a una categoría, por id. */
 const fundItemsOf = (items: IRecurringItem[]) =>
   new Map(items.filter(i => i.tipo === 'ingreso' && i.categoriaDestino?.trim()).map(i => [idOf(i._id), i]));
@@ -395,7 +401,8 @@ export class BudgetService {
     const ingresosTotal = sum(ingresos.map(l => l.importe));
     const facturasTotal = sum(facturas.map(netOf));
     const reservasTotal = sum(reservas.map(r => r.cuota));
-    const presupuestoGastable = round2(ingresosTotal - facturasTotal - reservasTotal - config.ahorroObjetivo + (arrastre?.importe ?? 0));
+    const ahorroObjetivo = savingsGoalOn(config, cycle);
+    const presupuestoGastable = round2(ingresosTotal - facturasTotal - reservasTotal - ahorroObjetivo + (arrastre?.importe ?? 0));
     const gastado = round2(gastosVariables + (otrosGrupos?.total ?? 0) - cubierto);
     const disponible = round2(presupuestoGastable - gastado);
 
@@ -426,7 +433,7 @@ export class BudgetService {
         lineas: facturas
       },
       reservas: { total: reservasTotal, lineas: reservas },
-      ahorroObjetivo: config.ahorroObjetivo,
+      ahorroObjetivo,
       gastosVariables,
       otrosGrupos,
       arrastre,

@@ -6,6 +6,7 @@ import User from '../models/User';
 import Expense from '../models/Expense'; // Import Expense model
 import DebtTransaction from '../models/DebtTransaction'; // Import DebtTransaction model
 import { AppError } from '../utils/AppError';
+import { cycleContaining, todayIn } from '../utils/budgetCycle';
 import mongoose from 'mongoose'; // Import mongoose
 import UserPreferences from '../models/UserPreferences';
 
@@ -70,6 +71,18 @@ export const validatePresupuesto = (input: unknown, current?: IGroupPresupuesto 
     avisos: merged.avisos,
     arrastre: merged.arrastre
   };
+};
+
+/**
+ * Si cambia el objetivo de ahorro, guarda el que había para los ciclos ya terminados: el nuevo
+ * cuenta desde el ciclo actual. Si se cambia varias veces en un ciclo, vale el de antes del primero.
+ */
+export const keepPastSavings = (next: IGroupPresupuesto, current: IGroupPresupuesto | null | undefined, today: Date): IGroupPresupuesto => {
+  const anteriores = (current?.ahorroAnterior ?? []).map(({ hasta, importe }) => ({ hasta, importe }));
+  const antes = current?.ahorroObjetivo ?? PRESUPUESTO_POR_DEFECTO.ahorroObjetivo;
+  const inicio = cycleContaining(today, next.diaInicioCiclo).inicio.toISOString().slice(0, 10);
+  if (next.ahorroObjetivo !== antes && !anteriores.some(a => a.hasta >= inicio)) anteriores.push({ hasta: inicio, importe: antes });
+  return anteriores.length ? { ...next, ahorroAnterior: anteriores } : next;
 };
 
 export class GroupService {
@@ -217,7 +230,7 @@ export class GroupService {
     }
 
     if (data.presupuesto !== undefined) {
-      group.presupuesto = validatePresupuesto(data.presupuesto, group.presupuesto);
+      group.presupuesto = keepPastSavings(validatePresupuesto(data.presupuesto, group.presupuesto), group.presupuesto, todayIn());
     }
 
     await group.save();
