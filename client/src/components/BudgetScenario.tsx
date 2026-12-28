@@ -5,7 +5,7 @@ import ScenarioItemDialog from './ScenarioItemDialog';
 import { CloseIcon, PlusIcon, TrashIcon } from './icons';
 import { Frecuencia, IBudgetForecast, ICycleForecastEntry, IRecurringItem, IScenarioItem, RecurringTipo } from '../types/budget';
 import { budgetApi, RecurringItemInput } from '../utils/budgetApi';
-import { formatEuros, formatShortDate, todayYmd } from '../utils/format';
+import { formatDateWithYear, formatEuros, formatShortDate, todayYmd } from '../utils/format';
 import { MAX_MESES, SIN_RETOQUE, Tweak, isTweaked, monthIndex, niceAmount, paysInMonth, shiftMonths, tweakScenarioItem, tweakedFields } from '../utils/scenario';
 import './BudgetScenario.scss';
 
@@ -25,7 +25,7 @@ interface Bubble {
   nombre: string;   // corto, para la pelotita
   titulo: string;   // completo, para el lector de pantalla y el tooltip
   detalle: string;  // importe, o cuántas partidas agrupa
-  peso: number;     // lo que mueve en el próximo año: fija su tamaño
+  peso: number;     // lo que mueve al año: fija su tamaño
   tipo: RecurringTipo;
   quitada: boolean;
   simulada: boolean;
@@ -42,7 +42,8 @@ interface BubbleNode extends SimulationNodeDatum {
   r: number;
 }
 
-const CICLOS = 13; // un año vista
+const AÑOS = 2;
+const CICLOS = AÑOS * 12 + 1; // el actual y dos años vista
 const MIN_R = 24;
 const MAX_R = 64;
 const SMALLEST_R = 20;
@@ -85,11 +86,11 @@ const BudgetScenario: React.FC<BudgetScenarioProps> = ({ groupId, token, items, 
 
   const active = useMemo(() => items.filter(i => i.activo), [items]);
 
-  // Lo que suma cada factura en la previsión del próximo año (los ingresos no salen en ella)
+  // Lo que suma cada factura al año, de media en la previsión (los ingresos no salen en ella)
   const yearly = useMemo(() => {
     if (!base) return null;
     const map = new Map<string, number>();
-    for (const c of base.ciclos) for (const p of c.partidas) map.set(p.recurrente_id, (map.get(p.recurrente_id) ?? 0) + p.importe);
+    for (const c of base.ciclos) for (const p of c.partidas) map.set(p.recurrente_id, (map.get(p.recurrente_id) ?? 0) + p.importe / AÑOS);
     return map;
   }, [base]);
 
@@ -124,7 +125,7 @@ const BudgetScenario: React.FC<BudgetScenarioProps> = ({ groupId, token, items, 
         quitada: false, simulada: true, importe: item.importe, partidas: [item], tweak
       };
     });
-    // Las que no tocan en el próximo año no cambian nada en el ensayo
+    // Las que no tocan en los próximos 2 años no cambian nada en el ensayo
     const visibles = all.filter(b => b.peso > 0 || b.quitada);
     const facturas = visibles.filter(b => b.tipo === 'factura').sort((a, b) => b.peso - a.peso);
     const muchas = facturas.length > MAX_FACTURAS + 1;
@@ -299,7 +300,7 @@ const BudgetScenario: React.FC<BudgetScenarioProps> = ({ groupId, token, items, 
       )}
       {ocultas > 0 && (
         <p className="budget-scenario__text">
-          {ocultas === 1 ? 'Una partida no sale porque no toca' : `${ocultas} partidas no salen porque no tocan`} en el próximo año.
+          {ocultas === 1 ? 'Una partida no sale porque no toca' : `${ocultas} partidas no salen porque no tocan`} en los próximos {AÑOS} años.
         </p>
       )}
 
@@ -817,13 +818,13 @@ const Score: React.FC<ScoreProps> = ({ before, after, changed }) => {
             <span className="budget-scenario__score-detail">Ahora: {signed(before.media)}</span>
           </>
         ) : (
-          <span className="budget-scenario__score-detail">Media del próximo año</span>
+          <span className="budget-scenario__score-detail">Media de los próximos {AÑOS} años</span>
         )}
         {after.peor && (
           <span className={`budget-scenario__score-detail ${after.negativos > 0 ? 'budget-scenario__score-detail--negative' : ''}`}>
             {after.negativos > 0
               ? `${after.negativos} ${after.negativos === 1 ? 'ciclo' : 'ciclos'} en negativo`
-              : `Más justo: ${formatShortDate(after.peor.inicio)} · ${signed(after.peor.disponible)}`}
+              : `Más justo: ${formatDateWithYear(after.peor.inicio)} · ${signed(after.peor.disponible)}`}
           </span>
         )}
       </p>
@@ -867,7 +868,7 @@ const Outcome: React.FC<OutcomeProps> = ({ base, shown, changed }) => {
               const w = step * 0.7;
               return (
                 <g key={c.inicio}>
-                  <title>{`${formatShortDate(c.inicio)}: ${signed(c.disponible)}${changed ? ` (ahora ${signed(now)})` : ''}`}</title>
+                  <title>{`${formatDateWithYear(c.inicio)}: ${signed(c.disponible)}${changed ? ` (ahora ${signed(now)})` : ''}`}</title>
                   <rect
                     className={`budget-scenario__bar ${c.disponible < 0 ? 'budget-scenario__bar--negative' : ''}`}
                     x={x}
@@ -894,7 +895,7 @@ const Outcome: React.FC<OutcomeProps> = ({ base, shown, changed }) => {
               </span>
             )}
             <span className="budget-scenario__legend-range">
-              {formatShortDate(cycles[0].inicio)} – {formatShortDate(cycles[cycles.length - 1].inicio)}
+              {formatDateWithYear(cycles[0].inicio)} – {formatDateWithYear(cycles[cycles.length - 1].inicio)}
             </span>
           </figcaption>
         </figure>

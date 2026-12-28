@@ -50,9 +50,9 @@ describe('BudgetForecast', () => {
 
   it('shows what is left in each cycle and the tightest one', async () => {
     render(<BudgetForecast groupId="g1" token="tok" />);
-    const summary = await screen.findByText(/El ciclo más justo empieza el 28 nov/);
+    const summary = await screen.findByText(/El ciclo más justo empieza el 28 nov 2026/);
     expect(normalize(summary.parentElement?.textContent)).toContain('203,07 €');
-    expect(getForecast).toHaveBeenCalledWith('tok', 'g1', 13);
+    expect(getForecast).toHaveBeenCalledWith('tok', 'g1', 25);
 
     // Plegados: solo la línea principal de cada ciclo
     const rows = () => within(screen.getByRole('table')).getAllByRole('row').slice(1).map(r => normalize(r.textContent));
@@ -110,7 +110,7 @@ describe('BudgetForecast', () => {
   it('switches between 6 months, one year and two years and shows errors', async () => {
     render(<BudgetForecast groupId="g1" token="tok" />);
     await screen.findByRole('table');
-    expect(screen.getByRole('button', { name: '1 año' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '2 años' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: '6 meses' }));
     await waitFor(() => expect(getForecast).toHaveBeenLastCalledWith('tok', 'g1', 6));
     fireEvent.click(screen.getByRole('button', { name: '2 años' }));
