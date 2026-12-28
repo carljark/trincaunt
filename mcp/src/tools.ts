@@ -55,7 +55,7 @@ const pagadoConSaldo = z.boolean().describe(
 const categoriaDestino = z.string().max(50).describe(
   'Solo ingresos: categoría o alias a la que va este dinero (p. ej. Cobee → "Fiesta"). No suma al disponible general: ' +
     'forma un saldo propio que paga los gastos de esa categoría marcados con pagadoConSaldo, solo con lo ya cobrado y ' +
-    'desde el día en que entró. Lo que sobra no pasa al ciclo siguiente. Vacío o null lo quita.'
+    'desde el día en que entró. Lo que sobra vale hasta el siguiente cobro. Vacío o null lo quita.'
 );
 
 // Tramos en que una partida se paga distinto (la lista entera sustituye a la anterior)
@@ -377,7 +377,8 @@ export const tools: ToolDef[] = [
       'lo que sobró (saldo > 0) o faltó (< 0) en el ciclo anterior: importe es lo que suma o resta a este; con destino ' +
       'null falta decidir (lo que faltó ya se descuenta) y se decide con set_budget_carryover. saldosAsignados son los ' +
       'ingresos asignados a una categoría (categoriaDestino), fuera de ingresos: cuánto hay, cuánto han pagado los gastos ' +
-      'de esa categoría y qué queda; gastado y los límites ya descuentan lo que pagaron.',
+      'de esa categoría y qué queda; gastado y los límites ya descuentan lo que pagaron. Cada cobro vale hasta que entra el ' +
+      'siguiente, aunque cambie el ciclo: periodo es el último (desde cuándo, importe y gastado de él) y restante, lo que queda de él.',
     input: {
       groupId: id,
       offset: z.number().int().min(-120).max(120).default(0).describe('0 = ciclo actual, -1 = el anterior, 1 = el siguiente')

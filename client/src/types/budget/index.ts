@@ -116,7 +116,7 @@ export interface IAssignedFundExpense {
   pagadoConSaldo: boolean; // true: se marcó como pagado con el saldo
 }
 
-// Ingreso asignado a una categoría: saldo propio que no pasa al ciclo siguiente. Solo paga
+// Ingreso asignado a una categoría: saldo propio que vale hasta el siguiente cobro. Solo paga
 // los gastos marcados, con lo ya cobrado y desde el día en que entró
 export interface IAssignedFund {
   recurrente_id: string;
@@ -126,7 +126,8 @@ export interface IAssignedFund {
   recibido: number;
   previsto: number; // aún no paga nada
   gastado: number;
-  restante: number; // recibido - gastado
+  restante: number; // lo que queda del último cobro
+  periodo?: { desde: string; importe: number; gastado: number } | null; // el último cobro (quizá de un ciclo anterior) y lo gastado de él
   lineas: IBudgetLine<'recibido' | 'previsto'>[];
   gastos: IAssignedFundExpense[];
 }

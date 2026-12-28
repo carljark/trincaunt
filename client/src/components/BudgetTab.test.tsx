@@ -505,6 +505,7 @@ describe('BudgetTab', () => {
         cubierto: 100,
         lineas: [{
           recurrente_id: 'cobee', nombre: 'Cobee', categoria: 'Fiesta', importe: 440, recibido: 220, previsto: 220, gastado: 100, restante: 120,
+          periodo: { desde: '2026-10-29', importe: 220, gastado: 100 },
           lineas: [
             { recurrente_id: 'cobee', nombre: 'Cobee', fecha: '2026-10-29', importe: 220, estado: 'recibido', movimiento_id: 'inc-2' },
             { recurrente_id: 'cobee', nombre: 'Cobee', fecha: '2026-11-15', importe: 220, estado: 'previsto' }
@@ -521,7 +522,7 @@ describe('BudgetTab', () => {
 
     // Con un cobro pendiente, la sección ya sale abierta
     expect(screen.getByRole('button', { name: /^Saldos asignados Cobee: quedan 120,00\s€$/, expanded: true })).toBeInTheDocument();
-    expect(normalize(screen.getByText(/gastado 100,00/).textContent)).toBe('220,00 € · gastado 100,00 € · queda 120,00 € · 220,00 € llegan el 15 nov');
+    expect(normalize(screen.getByText(/gastado 100,00/).textContent)).toBe('220,00 € del 29 oct · gastado 100,00 € · queda 120,00 € · 220,00 € llegan el 15 nov');
     expect(screen.getByText(/sin saldo de Cobee ese día/)).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'Discoteca pagado con Cobee' })).toBeChecked();
     expect(screen.getByText(/Solo salen los gastos marcados como pagados con Cobee/)).toBeInTheDocument();

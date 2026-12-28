@@ -323,7 +323,47 @@ describe('BudgetService', () => {
       expect(summary.limitesCategoria).toEqual([{ categoria: 'Fiesta', limite: 180, gastado: 67, restante: 113, porcentaje: 37 }]);
     });
 
-    it('does not carry what is left of it to the next cycle', async () => {
+    describe('when it arrives in the middle of the cycle', () => {
+      const between = (rows: any[]) => async (q: any) => rows.filter(r => r.fecha >= q.fecha.$gte && r.fecha < q.fecha.$lt);
+      const cobro = (fecha: string) => ({ _id: oid(), grupo_id: groupId, descripcion: 'Cobee', monto: 220, fecha: d(fecha), recurrente_id: cobeeId });
+      const copas = (monto: number, fecha: string) => gasto('Copas', monto, fecha, ['Copas'], { pagadoConSaldo: true });
+
+      beforeEach(() => {
+        (RecurringItem.find as vi.Mock).mockResolvedValue([...items, { ...cobee, fechaInicio: d('2026-01-15') }]);
+        (BudgetCarryover.findOne as vi.Mock).mockResolvedValue(null);
+      });
+
+      it('keeps what is left of it in the next cycle until the next one arrives', async () => {
+        (Income.find as vi.Mock).mockImplementation(between([...incomes, cobro('2026-09-15'), cobro('2026-10-15')]));
+        // Los 200 son del cobro de septiembre: no cuentan para el de octubre
+        (Expense.find as vi.Mock).mockImplementation(between([copas(200, '2026-10-10'), copas(141.1, '2026-10-20'), copas(50, '2026-11-02')]));
+
+        const summary = await service.getSummary(groupId, userId);
+        const [fondo] = summary.saldosAsignados.lineas;
+
+        expect(fondo).toMatchObject({ recibido: 0, previsto: 220, gastado: 50, restante: 28.9, periodo: { desde: '2026-10-15', importe: 220, gastado: 191.1 } });
+        expect(fondo.gastos.map(g => [g.fecha, g.cubierto])).toEqual([['2026-11-02', 50]]);
+        expect(summary.saldosAsignados.cubierto).toBe(50);
+        expect(summary.gastado).toBe(0);
+
+        const { ciclos } = await service.getHistory(groupId, userId, 2);
+        expect(ciclos.map(c => c.pagadoConSaldos)).toEqual([341.1, 50]);
+        // Aunque el histórico empiece después del cobro
+        expect((await service.getHistory(groupId, userId, 1)).ciclos[0].pagadoConSaldos).toBe(50);
+      });
+
+      it('starts over with the next one, losing what was left', async () => {
+        (Income.find as vi.Mock).mockImplementation(between([...incomes, cobro('2026-10-15'), cobro('2026-11-15')]));
+        (Expense.find as vi.Mock).mockImplementation(between([copas(100, '2026-11-10'), copas(230, '2026-11-20')]));
+
+        const summary = await service.getSummary(groupId, userId);
+
+        expect(summary.saldosAsignados.lineas[0]).toMatchObject({ gastado: 320, restante: 0, periodo: { desde: '2026-11-15', importe: 220, gastado: 220 } });
+        expect(summary.gastado).toBe(10);
+      });
+    });
+
+    it('does not add what is left of it to the carry-over of the account', async () => {
       // Ciclo anterior: Cobee cobrado y sin gastar; no cambia lo que sobró de la cuenta
       (Income.find as vi.Mock).mockImplementation(async (q: any) => q.fecha.$gte.getTime() === d('2026-09-28').getTime()
         ? [{ _id: oid(), grupo_id: groupId, descripcion: 'Cobee', monto: 220, fecha: d('2026-09-29'), recurrente_id: cobeeId }]

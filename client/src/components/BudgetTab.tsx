@@ -547,8 +547,11 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
             children: (
               <ul className="budget__limits">
                 {saldos.map(f => {
-                  const porcentaje = f.recibido > 0 ? Math.round(f.gastado / f.recibido * 100) : 0;
-                  const level = f.recibido > 0 && f.restante <= 0 ? 'warning' : 'ok';
+                  // De cobro a cobro, no por ciclo del presupuesto
+                  const cobrado = f.periodo?.importe ?? f.recibido;
+                  const gastado = f.periodo?.gastado ?? f.gastado;
+                  const porcentaje = cobrado > 0 ? Math.round(gastado / cobrado * 100) : 0;
+                  const level = cobrado > 0 && f.restante <= 0 ? 'warning' : 'ok';
                   const porCobrar = f.lineas.find(l => l.estado === 'previsto');
                   return (
                     <li key={f.recurrente_id} className="budget__limit">
@@ -567,7 +570,7 @@ const BudgetTab: React.FC<BudgetTabProps> = ({ groupId, token, refreshKey = 0, o
                         <span className={`budget__limit-bar budget__limit-bar--${level}`} style={{ width: `${Math.min(100, porcentaje)}%` }} />
                       </div>
                       <span className="budget__limit-detail">
-                        {formatEuros(f.recibido)} · gastado {formatEuros(f.gastado)} · queda {formatEuros(f.restante)}
+                        {formatEuros(cobrado)}{f.periodo ? ` del ${formatShortDate(f.periodo.desde)}` : ''} · gastado {formatEuros(gastado)} · queda {formatEuros(f.restante)}
                         {porCobrar ? ` · ${formatEuros(f.previsto)} llegan el ${formatShortDate(porCobrar.fecha)}` : ''}
                       </span>
                       <ul className="budget__lines">
