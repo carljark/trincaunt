@@ -747,6 +747,8 @@ describe('BudgetService', () => {
       const due = await service.getSummary(groupId, userId, 2);
       expect(due.facturas.lineas.find(l => l.nombre === 'IVA')).toMatchObject({ importe: 650, deHucha: 600, estado: 'pagada' });
       expect(due.facturas.total).toBe(810); // 760 + 50 que no cubre la hucha
+      // 2000 de nómina - 810 de facturas netas - 200 de cuota - 200 de ahorro
+      expect(due.presupuestoGastable).toBe(790);
       expect(due.reservas.lineas[0].proximoPago).toEqual({ fecha: '2027-04-20', importe: 600, cubierto: 0 });
 
       all[all.length - 1] = payIva(540, '2027-01-20');

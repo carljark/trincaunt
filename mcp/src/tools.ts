@@ -373,7 +373,9 @@ export const tools: ToolDef[] = [
     description:
       'Resumen del presupuesto de un grupo personal para un ciclo (de cobro a cobro): ingresos, facturas, ahorro, lo ' +
       'gastado, lo disponible, cuánto puedes gastar al día y a la semana, el ritmo, los límites por categoría y las huchas ' +
-      '(reservas de facturas prorrateadas; deHucha en una factura es la parte que se paga con lo apartado). arrastre es ' +
+      '(reservas de facturas prorrateadas; deHucha en una factura es la parte que se paga con lo apartado). ' +
+      'facturas.total, pagadas y pendientes ya son netos, sin deHucha (el importe de cada línea sí es el completo): no ' +
+      'vuelvas a restarla. presupuestoGastable = ingresos - facturas.total - reservas.total - ahorro + arrastre. arrastre es ' +
       'lo que sobró (saldo > 0) o faltó (< 0) en el ciclo anterior: importe es lo que suma o resta a este; con destino ' +
       'null falta decidir (lo que faltó ya se descuenta) y se decide con set_budget_carryover. saldosAsignados son los ' +
       'ingresos asignados a una categoría (categoriaDestino), fuera de ingresos: cuánto hay, cuánto han pagado los gastos ' +
