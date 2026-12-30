@@ -1,4 +1,4 @@
-import { GroupService, sortByUserOrder, validatePresupuesto } from '../../src/services/GroupService';
+import { GroupService, sortByUserOrder, validatePresupuesto, keepPastSavings } from '../../src/services/GroupService';
 import Group from '../../src/models/Group';
 import User from '../../src/models/User';
 import Expense from '../../src/models/Expense';
@@ -227,6 +227,35 @@ describe('GroupService', () => {
       expect(RecurringItem.deleteMany).toHaveBeenCalledWith({ grupo_id: groupId });
       expect(Income.deleteMany).toHaveBeenCalledWith({ grupo_id: groupId });
       expect(BudgetAlert.deleteMany).toHaveBeenCalledWith({ grupo_id: groupId });
+    });
+  });
+
+  describe('keepPastSavings', () => {
+    const config = (ahorroObjetivo: number, extra: object = {}) => ({ diaInicioCiclo: 28, ahorroObjetivo, ...extra }) as any;
+    const day = (s: string) => new Date(`${s}T00:00:00.000Z`);
+
+    it('keeps the previous goal for the cycles before the current one', () => {
+      const first = keepPastSavings(config(150), config(0), day('2026-12-30'));
+      expect(first.ahorroAnterior).toEqual([{ hasta: '2026-12-28', importe: 0 }]);
+      // Otro cambio en el mismo ciclo no toca lo guardado; en uno posterior, se añade
+      expect(keepPastSavings(config(200), first, day('2027-01-05')).ahorroAnterior).toEqual(first.ahorroAnterior);
+      expect(keepPastSavings(config(200), first, day('2027-02-01')).ahorroAnterior)
+        .toEqual([{ hasta: '2026-12-28', importe: 0 }, { hasta: '2027-01-28', importe: 150 }]);
+    });
+
+    it('uses the current goal in the current cycle after moving the cycle start back', () => {
+      // El objetivo pasó de 100 a 200 el 1 de mayo; el 10, el cobro pasa al día 15: el ciclo actual empieza el 15 de abril
+      const saved = config(200, { diaInicioCiclo: 1, ahorroAnterior: [{ hasta: '2026-04-20', importe: 50 }, { hasta: '2026-05-01', importe: 100 }] });
+      const clamped = [{ hasta: '2026-04-15', importe: 50 }];
+      expect(keepPastSavings(config(200, { diaInicioCiclo: 15 }), saved, day('2026-05-10')).ahorroAnterior).toEqual(clamped);
+      expect(keepPastSavings(config(300, { diaInicioCiclo: 15 }), saved, day('2026-05-10')).ahorroAnterior).toEqual(clamped);
+    });
+
+    it('keeps what was saved, and only that, when the goal does not change', () => {
+      const saved = [{ hasta: '2026-12-28', importe: 0 }];
+      expect(keepPastSavings(config(150), config(150), day('2026-12-30'))).not.toHaveProperty('ahorroAnterior');
+      expect(keepPastSavings(config(150), config(150, { ahorroAnterior: saved }), day('2027-03-01')).ahorroAnterior).toEqual(saved);
+      expect(validatePresupuesto({ ahorroAnterior: saved })).not.toHaveProperty('ahorroAnterior');
     });
   });
 

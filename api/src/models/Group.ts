@@ -15,10 +15,17 @@ export interface ILimiteCategoria {
   limite: number;
 }
 
+// Un objetivo de ahorro que se cambió: valía para los ciclos que empiezan antes de `hasta`
+export interface IAhorroAnterior {
+  hasta: string; // YYYY-MM-DD, excluido: inicio del ciclo en que se cambió
+  importe: number;
+}
+
 // Configuración del modo presupuesto (solo grupos personales)
 export interface IGroupPresupuesto {
   diaInicioCiclo: number;      // Día de cobro: el ciclo va de este día al mismo día del mes siguiente
   ahorroObjetivo: number;      // Lo que se quiere apartar cada ciclo
+  ahorroAnterior?: IAhorroAnterior[]; // Los objetivos de antes, para no cambiar los ciclos pasados
   incluirOtrosGrupos: boolean; // Sumar tu parte de los gastos de tus grupos compartidos
   limitesCategoria: ILimiteCategoria[];
   avisos: boolean;             // Push al llegar al 80 % y al 100 % del presupuesto o de un límite
@@ -35,6 +42,8 @@ export const PRESUPUESTO_POR_DEFECTO: IGroupPresupuesto = {
 };
 
 export const MAX_LIMITES_CATEGORIA = 30;
+// Uno por ciclo como mucho: los 10 años atrás que admite el resumen
+export const MAX_AHORROS_ANTERIORES = 120;
 
 export interface IGroup extends Document {
   nombre: string;
@@ -58,6 +67,13 @@ const GroupSchema: Schema = new Schema({
     type: new Schema({
       diaInicioCiclo: { type: Number, min: 1, max: 31, default: 1 },
       ahorroObjetivo: { type: Number, min: 0, default: 0 },
+      ahorroAnterior: {
+        type: [new Schema({
+          hasta: { type: String, required: true },
+          importe: { type: Number, required: true, min: 0 }
+        }, { _id: false })],
+        default: undefined
+      },
       incluirOtrosGrupos: { type: Boolean, default: false },
       limitesCategoria: {
         type: [new Schema({
